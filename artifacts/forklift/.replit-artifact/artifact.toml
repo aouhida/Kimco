@@ -1,0 +1,21 @@
+kind = "web"
+previewPath = "/"
+title = "Forklift Certification"
+version = "1.0.0"
+id = "artifacts/forklift"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24221
+
+[services.development]
+run = "pnpm --filter @workspace/forklift run dev"
+
+[services.production]
+run = "pnpm --filter @workspace/forklift run start"
+
+[services.env]
+PORT = "24221"
+BASE_PATH = "/"

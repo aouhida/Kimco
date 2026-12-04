@@ -1,0 +1,12 @@
+import { useAuth } from "@/auth/AuthProvider";
+import { ROUTES, type RouteDef } from "@/routes";
+
+export function useVisibleRoutes(): RouteDef[] {
+  const { can, role } = useAuth();
+  return ROUTES.filter((r) => {
+    if (!role) return false;
+    if (r.roles && !r.roles.includes(role)) return false;
+    if (r.perm && can(r.perm) < 1) return false;
+    return true;
+  });
+}
