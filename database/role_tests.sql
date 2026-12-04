@@ -239,3 +239,232 @@ select set_config('request.jwt.claims', (select json_build_object('sub', id, 'ro
 set local role authenticated;
 select admin_delete_setup('location', (select b.id from buildings b where exists (select 1 from employees e where e.home_building_id = b.id) order by b.code limit 1));
 rollback;
+
+-- ===== Added with scripts R2, R3 and R5 (many accounts, simultaneous assignments) =====
+-- Tests 30 and up need R1, R2, R3 and R5 applied. R5 adds 15 fictional people, so the COUNTS in tests 1 to 29
+-- above only hold BEFORE R5 is loaded. Run tests 1 to 29, then load R5, then run tests 30 and up.
+-- Needs the two R5 logins (lara.northwind = Client of Northwind, sam.northwind = Staff of Northwind).
+-- Numbers follow docs/04_Acceptance_Tests.md Part 3. Tests 37 and 39 belong to script R4 (Bullhorn tables).
+-- Test 31 differs from the document on purpose: Pax Delaney (99000065) is ASSIGNED at Northwind, so Northwind sees him
+-- even though his home is at Maersk. 31 checks that no OTHER Maersk person is visible; 31b checks that he is.
+
+-- Test 30: Maersk Client login sees nobody whose home is at Northwind
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'maxwell.lord@example.com'), true);
+set local role authenticated;
+select count(*) from employees e join buildings b on b.id = e.home_building_id join campuses c on c.id = b.campus_id join clients cl on cl.id = c.client_id where cl.code = 'NWL';
+rollback;
+
+-- Test 31: Northwind Client login sees none of the original Maersk people (99000001 to 99000050)
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from employees where bullhorn_id between 99000001 and 99000050;
+rollback;
+
+-- Test 31b: Northwind Client login sees the person assigned to Northwind (home at Maersk)
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from employees where bullhorn_id = 99000065;
+rollback;
+
+-- Test 32: Northwind Client login sees no Maersk certifications of the moved person
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from certifications where employee_id = (select id from employees where bullhorn_id = 99000064) and building_id not in (select b.id from buildings b join campuses c on c.id = b.campus_id join clients cl on cl.id = c.client_id where cl.code = 'NWL');
+rollback;
+
+-- Test 32b: Northwind Client login sees the moved person's Northwind certification
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from certifications where employee_id = (select id from employees where bullhorn_id = 99000064);
+rollback;
+
+-- Test 33: Northwind Client login sees no Maersk evals or training records of the moved person
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select (select count(*) from evals where employee_id = (select id from employees where bullhorn_id = 99000064) and building_id not in (select b.id from buildings b join campuses c on c.id = b.campus_id join clients cl on cl.id = c.client_id where cl.code = 'NWL')) + (select count(*) from written_tests where employee_id = (select id from employees where bullhorn_id = 99000064) and building_id not in (select b.id from buildings b join campuses c on c.id = b.campus_id join clients cl on cl.id = c.client_id where cl.code = 'NWL'));
+rollback;
+
+-- Test 33b: Northwind Client login sees the Northwind eval and 2 training records of the moved person
+-- Expected: 3
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select (select count(*) from evals where employee_id = (select id from employees where bullhorn_id = 99000064)) + (select count(*) from written_tests where employee_id = (select id from employees where bullhorn_id = 99000064));
+rollback;
+
+-- Test 34: Maersk Client login cannot see the moved person at all
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'maxwell.lord@example.com'), true);
+set local role authenticated;
+select count(*) from employees where bullhorn_id = 99000064;
+rollback;
+
+-- Test 35: Staff with only Maersk campuses sees nobody whose home is at Northwind
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lois.lane@example.com'), true);
+set local role authenticated;
+select count(*) from employees e join buildings b on b.id = e.home_building_id join campuses c on c.id = b.campus_id join clients cl on cl.id = c.client_id where cl.code = 'NWL';
+rollback;
+
+-- Test 36: Staff with access at both accounts sees both certifications of the moved person
+-- Expected: 2
+begin;
+insert into user_access select (select id from app_users where email = 'lois.lane@example.com'), 'customer', id from clients where code = 'NWL';
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lois.lane@example.com'), true);
+set local role authenticated;
+select count(*) from certifications where employee_id = (select id from employees where bullhorn_id = 99000064);
+rollback;
+
+-- Test 38: A Client login cannot be given access from another account
+-- Expected: ERROR: A client login can only be given its own company's account, groups or locations.
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+insert into user_access select (select id from app_users where email = 'maxwell.lord@example.com'), 'customer', id from clients where code = 'NWL';
+rollback;
+
+-- Test 40: Simultaneous assignment: Northwind sees the person whose home is at Maersk, and only his Northwind certification
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from certifications where employee_id = (select id from employees where bullhorn_id = 99000065);
+rollback;
+
+-- Test 41: Simultaneous assignment: Maersk still sees him and only his Maersk certification
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'maxwell.lord@example.com'), true);
+set local role authenticated;
+select count(*) from certifications where employee_id = (select id from employees where bullhorn_id = 99000065);
+rollback;
+
+-- Test 42: Inactive assignment: Northwind no longer sees him
+-- Expected: 0
+begin;
+update employee_assignments set active = false where employee_id = (select id from employees where bullhorn_id = 99000065);
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from employees where bullhorn_id = 99000065;
+rollback;
+
+-- Test 43: Inactive assignment: Maersk still sees him (home unchanged)
+-- Expected: 1
+begin;
+update employee_assignments set active = false where employee_id = (select id from employees where bullhorn_id = 99000065);
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'maxwell.lord@example.com'), true);
+set local role authenticated;
+select count(*) from employees where bullhorn_id = 99000065;
+rollback;
+
+-- Test 44: Re-activated assignment brings Northwind access back
+-- Expected: 1
+begin;
+update employee_assignments set active = false where employee_id = (select id from employees where bullhorn_id = 99000065);
+update employee_assignments set active = true where employee_id = (select id from employees where bullhorn_id = 99000065);
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from employees where bullhorn_id = 99000065;
+rollback;
+
+-- Test 45: A Client login cannot change assignments
+-- Expected: ERROR: Your login does not have permission to change assignments.
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select set_assignment((select id from employees where bullhorn_id = 99000051), (select b.id from buildings b where b.code = 'N20'), true);
+rollback;
+
+-- Test 46: A Client login cannot write to the assignments table
+-- Expected: ERROR: permission denied for table employee_assignments
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+insert into employee_assignments (employee_id, building_id) values ((select id from employees where bullhorn_id = 99000051), (select b.id from buildings b where b.code = 'N20'));
+rollback;
+
+-- Test 47: Staff cannot assign a person to a location of an account they do not hold
+-- Expected: ERROR: You do not have access to this location.
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lois.lane@example.com'), true);
+set local role authenticated;
+select set_assignment((select id from employees where bullhorn_id = 99000001), (select b.id from buildings b where b.code = 'N20'), true);
+rollback;
+
+-- Test 48: Admin can assign a person to a second account (the person becomes visible there)
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select count(*) from set_assignment((select id from employees where bullhorn_id = 99000007), (select b.id from buildings b where b.code = 'N20'), true);
+rollback;
+
+-- Test 49: Admin cannot assign a person to the home location (home is already an assignment)
+-- Expected: ERROR: This is the person's home location. Move the person instead to change it.
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select set_assignment((select id from employees where bullhorn_id = 99000051), (select home_building_id from employees where bullhorn_id = 99000051), true);
+rollback;
+
+-- Test 50: Northwind term is 2 years: its certification expires 2 years after the eval
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select count(*) from certifications where employee_id = (select id from employees where bullhorn_id = 99000051) and expires_on = (issued_on + interval '2 years')::date;
+rollback;
+
+-- Test 51: Maersk term is still 3 years
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select least(count(*), 1) from certifications where employee_id = (select id from employees where bullhorn_id = 99000001) and expires_on = (issued_on + interval '3 years')::date;
+rollback;
+
+-- Test 52: Badge cards: moved person gets two cards with two different numbers (one per account)
+-- Expected: 2
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select count(distinct card_no) from badge_cards((select id from employees where bullhorn_id = 99000064));
+rollback;
+
+-- Test 53: Badge cards: a Northwind card carries the Northwind title
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select count(*) from badge_cards((select id from employees where bullhorn_id = 99000064)) where client_code = 'NWL' and card_title = 'Northwind Forklift Operator';
+rollback;
+
+-- Test 54: Reused code B128: a Northwind person gets one card with the Northwind address, not the Maersk one
+-- Expected: 1
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal2')::text from auth.users where email = 'amanda.waller@example.com'), true);
+set local role authenticated;
+select count(*) from badge_cards((select id from employees where bullhorn_id = 99000060)) where location like '%Testville%' and card_no = 'FL-99000060-NWL-B128';
+rollback;
+
+-- Test 55: Northwind Client login does not see the Maersk home location of the assigned person
+-- Expected: 0
+begin;
+select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lara.northwind@example.com'), true);
+set local role authenticated;
+select count(*) from v_person_status where bullhorn_id = 99000065 and (building is not null or home_building_id is not null);
+rollback;
+
