@@ -63,19 +63,19 @@ insert into employees (bullhorn_id, first_name, last_name) values (99000999, 'Te
 rollback;
 
 -- Test 8: Client cannot edit an employee
--- Expected: UPDATE 0
+-- Expected: rows_changed = 0
 begin;
 select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'maxwell.lord@example.com'), true);
 set local role authenticated;
-update employees set first_name = first_name;
+with u as (update employees set first_name = first_name returning 1) select count(*) as rows_changed from u;
 rollback;
 
 -- Test 9: Staff cannot edit Mira Loma people
--- Expected: UPDATE 0
+-- Expected: rows_changed = 0
 begin;
 select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lois.lane@example.com'), true);
 set local role authenticated;
-update employees set first_name = first_name where home_building_id in (select b.id from buildings b join campuses c on c.id = b.campus_id where c.name ilike '%mira%');
+with u as (update employees set first_name = first_name where home_building_id in (select b.id from buildings b join campuses c on c.id = b.campus_id where c.name ilike '%mira%') returning 1) select count(*) as rows_changed from u;
 rollback;
 
 -- Test 10: Staff cannot change an Employee ID
@@ -135,11 +135,11 @@ select count(*) from app_users;
 rollback;
 
 -- Test 17: Staff cannot change settings
--- Expected: UPDATE 0
+-- Expected: rows_changed = 0
 begin;
 select set_config('request.jwt.claims', (select json_build_object('sub', id, 'role', 'authenticated', 'aal', 'aal1')::text from auth.users where email = 'lois.lane@example.com'), true);
 set local role authenticated;
-update app_settings set updated_at = updated_at;
+with u as (update app_settings set updated_at = updated_at returning 1) select count(*) as rows_changed from u;
 rollback;
 
 -- Test 18: Client cannot see appointments

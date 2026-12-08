@@ -9,7 +9,8 @@
     "start": "node --enable-source-maps ./dist/server.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "gen:types": "node ./scripts/gen-types.mjs"
+    "gen:types": "node ./scripts/gen-types.mjs",
+    "job:daily": "tsx server/dailyJob.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",

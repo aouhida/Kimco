@@ -1,17 +1,39 @@
+import type { ReactElement } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { LoadingScreen, MfaChallengeScreen, MfaEnrollScreen, SetPasswordScreen, SignInScreen } from "@/auth/screens";
+import { DashboardPage } from "@/pages/DashboardPage";
+import { ReportsPage } from "@/pages/ReportsPage";
+import { ActivityPage } from "@/pages/ActivityPage";
+import { AccountsPage } from "@/pages/AccountsPage";
+import { EmployeesPage } from "@/pages/EmployeesPage";
+import { AddEmployeePage } from "@/pages/AddEmployeePage";
+import { ImportPage } from "@/pages/ImportPage";
+import { PhotosPage } from "@/pages/PhotosPage";
+import { RecordsPage } from "@/pages/RecordsPage";
+import { SchedulePage } from "@/pages/SchedulePage";
+import { CalendarPage } from "@/pages/CalendarPage";
+import { InboxPage } from "@/pages/InboxPage";
+import { EvalsPage } from "@/pages/EvalsPage";
+import { OverridesPage } from "@/pages/OverridesPage";
+import { BadgesPage } from "@/pages/BadgesPage";
+import { ListsPage } from "@/pages/ListsPage";
+import { SettingsPage } from "@/pages/SettingsPage";
+import { BullhornPage } from "@/pages/BullhornPage";
+import { UsersPage } from "@/pages/UsersPage";
 import { Placeholder } from "@/pages/Placeholder";
 import { ROUTES } from "@/routes";
 import { Shell } from "@/shell/Shell";
 import { useVisibleRoutes } from "@/shell/useVisibleRoutes";
+
+const PAGES: Record<string, ReactElement> = { "/": <DashboardPage />, "/reports": <ReportsPage />, "/activity": <ActivityPage />, "/setup/accounts": <AccountsPage />, "/employees": <EmployeesPage />, "/employees/add": <AddEmployeePage />, "/import": <ImportPage />, "/photos": <PhotosPage />, "/records": <RecordsPage />, "/schedule": <SchedulePage />, "/calendar": <CalendarPage />, "/inbox": <InboxPage />, "/evals": <EvalsPage />, "/overrides": <OverridesPage />, "/badges": <BadgesPage />, "/setup/lists": <ListsPage />, "/setup/users": <UsersPage />, "/setup/settings": <SettingsPage />, "/setup/bullhorn": <BullhornPage /> };
 
 function Routed() {
   const visible = useVisibleRoutes();
   return (
     <Routes>
       <Route element={<Shell />}>
-        {ROUTES.filter((r) => visible.includes(r)).map((r) => <Route key={r.path} path={r.path} element={<Placeholder />} />)}
+        {ROUTES.filter((r) => visible.includes(r)).map((r) => <Route key={r.path} path={r.path} element={PAGES[r.path] ?? <Placeholder />} />)}
         <Route path="*" element={<Navigate to={visible[0]?.path ?? "/"} replace />} />
       </Route>
     </Routes>

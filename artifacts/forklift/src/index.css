@@ -26,3 +26,19 @@ body { @apply bg-slate-50 text-slate-900 antialiased; font-family: var(--font-sa
 .badge-warn { @apply bg-amber-100 text-amber-900; }
 .badge-bad { @apply bg-red-100 text-red-900; }
 .badge-off { @apply bg-slate-200 text-slate-800; }
+
+/* Badge cards: 4 folded cards per US Letter page at 100% scale (front and back side by side, 6.75in x 2.125in) */
+.badge-fold { display: flex; width: 6.75in; height: 2.125in; border: 1px solid #000; box-sizing: border-box; }
+.badge-face { width: 3.375in; height: 2.125in; box-sizing: border-box; padding: 0.1in; font-size: 7.5pt; line-height: 1.2; color: #000; background: #fff; overflow: hidden; }
+.badge-face + .badge-face { border-left: 1px dashed #000; }
+.badge-sheet { width: 7.5in; }
+@media print {
+  @page { size: letter portrait; margin: 0.5in; }
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; left: 0; top: 0; width: 7.5in; overflow: visible; }
+  .no-print { display: none !important; }
+  .badge-sheet { break-after: page; }
+  .badge-sheet:last-child { break-after: auto; }
+  .badge-fold { break-inside: avoid; }
+}

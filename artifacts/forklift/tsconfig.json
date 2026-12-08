@@ -5,6 +5,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "incremental": false,
     "types": ["node", "vite/client"],
     "baseUrl": ".",

@@ -2,6 +2,7 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { accountRouter } from "./account.js";
+import { adminUsersRouter } from "./adminUsers.js";
 import { logError, logInfo } from "./log.js";
 import { securityHeaders } from "./security.js";
 import { publicConfig } from "./supabase.js";
@@ -34,6 +35,7 @@ app.post("/api/client-log", express.json({ limit: "4kb" }), (req, res) => {
 });
 
 app.use("/api/account", accountRouter);
+app.use("/api/admin/users", adminUsersRouter);
 app.use("/api", (_req, res) => void res.status(404).json({ error: "Not found." }));
 
 app.get("/robots.txt", (_req, res) => {
