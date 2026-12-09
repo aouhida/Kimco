@@ -15,12 +15,23 @@ const esc = (s: unknown): string =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-function openPrintWindow(title: string, bodyHtml: string, extraCss = "") {
-  const win = window.open("", "_blank", "width=960,height=760");
-  if (!win) {
-    throw new Error("Pop-up blocked. Please allow pop-ups to print.");
-  }
-  win.document.write(`<!doctype html>
+function openPrintWindow(title: string, bodyHtml: string, extraCss = ""): Promise<void> {
+  return new Promise((resolve) => {
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
+    document.body.appendChild(iframe);
+
+    const win = iframe.contentWindow;
+    const doc = iframe.contentDocument;
+    if (!win || !doc) {
+      iframe.remove();
+      resolve();
+      return;
+    }
+
+    doc.open();
+    doc.write(`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -44,6 +55,8 @@ function openPrintWindow(title: string, bodyHtml: string, extraCss = "") {
   table.pr-table th { background: #f8fafc; font-weight: 600; border-bottom: 1px solid #94a3b8; }
   .pr-foot { margin-top: 24px; padding-top: 8px; border-top: 1px solid #cbd5e1; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
   .muted { color: #64748b; }
+  .badge-sheet { width: 7.5in; break-after: page; page-break-after: always; }
+  .badge-sheet:last-child { break-after: auto; page-break-after: auto; }
   ${extraCss}
   @media print {
     body { padding: 0; }
@@ -54,21 +67,29 @@ function openPrintWindow(title: string, bodyHtml: string, extraCss = "") {
 ${bodyHtml}
 </body>
 </html>`);
-  win.document.close();
-  const imgs = Array.from(win.document.images);
-  Promise.all(
-    imgs.map((img) =>
-      img.complete
-        ? Promise.resolve()
-        : new Promise<void>((res) => {
-            img.onload = () => res();
-            img.onerror = () => res();
-            setTimeout(res, 3500);
-          })
-    )
-  ).then(() => {
-    win.focus();
-    win.print();
+    doc.close();
+
+    const cleanup = () => {
+      iframe.remove();
+      resolve();
+    };
+
+    const imgs = Array.from(doc.images);
+    Promise.all(
+      imgs.map((img) => {
+        if (img.complete && img.naturalWidth > 0) return img.decode?.().catch(() => {}) ?? Promise.resolve();
+        return new Promise<void>((res) => {
+          img.addEventListener("load", () => { void (img.decode?.().catch(() => {}) ?? Promise.resolve()).then(() => res()); }, { once: true });
+          img.addEventListener("error", () => res(), { once: true });
+        });
+      })
+    ).then(() => {
+      win.addEventListener("afterprint", cleanup, { once: true });
+      win.focus();
+      win.print();
+      // Fallback cleanup if a browser does not fire afterprint on iframes
+      setTimeout(() => { if (iframe.isConnected) cleanup(); }, 1000);
+    });
   });
 }
 
@@ -345,16 +366,22 @@ export async function printEmployeeBadges(args: {
   logoPath: string | null;
 }): Promise<{ count: number; message: string }> {
   const { employee, agencyName, logoPath } = args;
-  const cards = await badgesApi.cards(employee.id);
+  // Fetch cards and photo signed URL in parallel
+  const [cards, photoUrl] = await Promise.all([
+    badgesApi.cards(employee.id),
+    employee.photo_path ? badgesApi.signed("employee-photos", employee.photo_path) : Promise.resolve(null),
+  ]);
   if (!cards.length) {
     throw new Error("No active certifications to print.");
   }
-  await badgesApi.issue(employee.id);
 
-  const [photoUrl, logoUrl] = await Promise.all([
-    employee.photo_path ? badgesApi.signed("employee-photos", employee.photo_path) : Promise.resolve(null),
-    logoPath ? badgesApi.signed("app-assets", logoPath) : Promise.resolve(null),
+  // Record print and fetch all unique per-card logos in parallel
+  const uniqueLogos = [...new Set(cards.map((c) => c.logo_path || logoPath).filter((x): x is string => !!x))];
+  const [, logoEntries] = await Promise.all([
+    badgesApi.issue(employee.id),
+    Promise.all(uniqueLogos.map(async (path) => [path, await badgesApi.signed("app-assets", path)] as const)),
   ]);
+  const logoMap = Object.fromEntries(logoEntries) as Record<string, string | null>;
 
   const fullName = `${employee.first_name} ${employee.last_name}`;
   const pages: Card[][] = [];
@@ -366,13 +393,16 @@ export async function printEmployeeBadges(args: {
   const body = pages
     .map(
       (pg) =>
-        `<div style="page-break-after:always;width:7.5in;">${pg
-          .map((c) => cardHtml(c, fullName, employee.bullhorn_id, agencyName, photoUrl, logoUrl, false))
+        `<div class="badge-sheet">${pg
+          .map((c) => {
+            const lp = c.logo_path || logoPath;
+            return cardHtml(c, fullName, employee.bullhorn_id, agencyName, photoUrl, lp ? (logoMap[lp] ?? null) : null, false);
+          })
           .join("")}</div>`
     )
     .join("");
 
-  openPrintWindow(
+  await openPrintWindow(
     `Employee badge — ${fullName}`,
     body,
     `@page { size: letter portrait; margin: 0.5in; } body { padding: 0; }`

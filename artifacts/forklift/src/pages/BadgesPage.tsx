@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { plainMessage } from "@/lib/errors";
@@ -12,12 +12,12 @@ function CardView({ c, name, eid, agency, photo, logo }: { c: Card; name: string
     <div className="badge-fold">
       <div className="badge-face">
         <div style={{ display: "flex", alignItems: "center", gap: 6, height: "0.35in" }}>
-          {logo && <img src={logo} alt="" style={{ maxHeight: "0.3in", maxWidth: "0.9in" }} />}
+          {logo && <img src={logo} alt="" decoding="sync" style={{ maxHeight: "0.3in", maxWidth: "0.9in" }} />}
           <strong style={{ fontSize: "8.5pt" }}>{c.card_title}</strong>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
           <div style={{ width: "0.95in", height: "1.2in", border: "1px solid #000", flex: "none" }}>
-            {photo ? <img src={photo} alt={`Photo of ${name}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : null}
+            {photo ? <img src={photo} alt={`Photo of ${name}`} decoding="sync" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : null}
           </div>
           <div>
             <div style={{ fontSize: "10pt", fontWeight: 700 }}>{name}</div>
@@ -43,9 +43,24 @@ function CardView({ c, name, eid, agency, photo, logo }: { c: Card; name: string
   );
 }
 
+async function waitForImages(root: HTMLElement | null) {
+  if (!root) return;
+  const imgs = Array.from(root.querySelectorAll("img"));
+  await Promise.all(
+    imgs.map((img) => {
+      if (img.complete && img.naturalWidth > 0) return img.decode?.().catch(() => {}) ?? Promise.resolve();
+      return new Promise<void>((resolve) => {
+        img.addEventListener("load", () => { void (img.decode?.().catch(() => {}) ?? Promise.resolve()).then(() => resolve()); }, { once: true });
+        img.addEventListener("error", () => resolve(), { once: true });
+      });
+    })
+  );
+}
+
 export function BadgesPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
+  const printAreaRef = useRef<HTMLDivElement | null>(null);
   const people = useQuery({ queryKey: ["people"], queryFn: rosterApi.people });
   const prints = useQuery({ queryKey: ["badge-prints"], queryFn: badgesApi.prints });
   const [q, setQ] = useState("");
@@ -54,8 +69,20 @@ export function BadgesPage() {
   const cards = useQuery({ queryKey: ["badge-cards", p?.employee_id], queryFn: () => badgesApi.cards(p!.employee_id), enabled: !!p });
   const emp = useQuery({ queryKey: ["badge-emp", p?.employee_id], queryFn: async () => (await badgesApi.employee(p!.employee_id))[0] ?? null, enabled: !!p });
   const photo = useQuery({ queryKey: ["badge-photo", emp.data?.photo_path], queryFn: () => badgesApi.signed("employee-photos", emp.data!.photo_path!), enabled: !!emp.data?.photo_path });
-  const logoPath = cards.data?.find((c) => c.logo_path)?.logo_path ?? null;
-  const logo = useQuery({ queryKey: ["badge-logo", logoPath], queryFn: () => badgesApi.signed("app-assets", logoPath!), enabled: !!logoPath });
+
+  // Fetch all unique per-account logos in parallel
+  const logoPaths = useMemo(
+    () => [...new Set((cards.data ?? []).map((c) => c.logo_path).filter((x): x is string => !!x))].sort(),
+    [cards.data]
+  );
+  const logos = useQuery({
+    queryKey: ["badge-logos", logoPaths.join("|")],
+    queryFn: async () => {
+      const entries = await Promise.all(logoPaths.map(async (path) => [path, await badgesApi.signed("app-assets", path)] as const));
+      return Object.fromEntries(entries) as Record<string, string | null>;
+    },
+    enabled: logoPaths.length > 0,
+  });
 
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -63,8 +90,16 @@ export function BadgesPage() {
   }, [people.data, q]);
   const stat = (id: string) => prints.data?.find((s) => s.employee_id === id);
 
+  const assetsLoading = photo.isLoading || (logoPaths.length > 0 && logos.isLoading);
+
   const print = useMutation({
-    mutationFn: async () => { await badgesApi.issue(p!.employee_id); await new Promise((r) => setTimeout(r, 400)); window.print(); },
+    mutationFn: async () => {
+      await Promise.all([
+        badgesApi.issue(p!.employee_id),
+        waitForImages(printAreaRef.current),
+      ]);
+      window.print();
+    },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["badge-prints"] }); },
   });
 
@@ -88,15 +123,26 @@ export function BadgesPage() {
         {p && !problem && cards.data && cards.data.length > 0 && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-semibold">{cards.data.length} card{cards.data.length > 1 ? "s" : ""} for {name}</span>
-            {can("badges") >= 2 ? <button className="btn btn-primary" disabled={print.isPending} onClick={() => print.mutate()}>Print and record</button> : <span className="text-sm text-slate-700">Your login can preview but not print.</span>}
+            {can("badges") >= 2 ? (
+              <button type="button" className="btn btn-primary" disabled={print.isPending || assetsLoading} onClick={() => print.mutate()}>
+                {assetsLoading ? "Loading badge photo…" : print.isPending ? "Recording print…" : "Print and record"}
+              </button>
+            ) : <span className="text-sm text-slate-700">Your login can preview but not print.</span>}
           </div>)}
         {print.error && <p role="alert" className="font-semibold text-red-800">{plainMessage(print.error)}</p>}
       </div>
 
       {p && !problem && cards.data && (
-        <div className="print-area overflow-x-auto"><div className="badge-sheet space-y-3">
-          {pages.map((pg, i) => <div key={i} className="badge-sheet space-y-3">{pg.map((c) => <CardView key={c.card_no} c={c} name={name} eid={p.bullhorn_id} agency={emp.data?.agencies?.name ?? "Kimco"} photo={photo.data ?? null} logo={logo.data ?? null} />)}</div>)}
-        </div></div>)}
+        <div ref={printAreaRef} className="print-area overflow-x-auto space-y-3">
+          {pages.map((pg, i) => (
+            <div key={i} className="badge-sheet space-y-3">
+              {pg.map((c) => (
+                <CardView key={c.card_no} c={c} name={name} eid={p.bullhorn_id} agency={emp.data?.agencies?.name ?? "Kimco"}
+                  photo={photo.data ?? null} logo={c.logo_path ? (logos.data?.[c.logo_path] ?? null) : null} />
+              ))}
+            </div>
+          ))}
+        </div>)}
     </div>
   );
 }
