@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { Branch, Division, Group, Location } from "@/data/setup";
 
 interface Props {
@@ -17,7 +17,7 @@ interface Props {
 
 /**
  * Shared LocationPicker (Add Employee A2, defect D2):
- * Search box above a grouped dropdown of active locations the user can see,
+ * Grouped dropdown of active locations the user can see,
  * grouped under "Division · Group" headings, always showing the group beside the code.
  */
 export function LocationPicker({
@@ -33,14 +33,11 @@ export function LocationPicker({
   required,
   errorId,
 }: Props) {
-  const [search, setSearch] = useState("");
-
   const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
   const branchById = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
   const divisionById = useMemo(() => new Map(divisions.map((d) => [d.id, d])), [divisions]);
 
   const grouped = useMemo(() => {
-    const q = search.trim().toLowerCase();
     const activeLocs = locations.filter((l) => l.active || l.id === includeInactiveId || l.id === value);
 
     const map = new Map<string, { heading: string; groupName: string; locs: Location[] }>();
@@ -51,11 +48,6 @@ export function LocationPicker({
       const groupName = grp?.name ?? "Other";
       const heading = div ? `${div.name} · ${groupName}` : groupName;
 
-      if (q) {
-        const hay = `${loc.code} ${loc.city} ${loc.state} ${groupName} ${br?.name ?? ""} ${div?.name ?? ""}`.toLowerCase();
-        if (!hay.includes(q) && loc.id !== value) continue;
-      }
-
       let bucket = map.get(loc.campus_id);
       if (!bucket) {
         bucket = { heading, groupName, locs: [] };
@@ -65,7 +57,7 @@ export function LocationPicker({
     }
 
     return [...map.values()].sort((a, b) => a.heading.localeCompare(b.heading));
-  }, [locations, groupById, branchById, divisionById, search, includeInactiveId, value]);
+  }, [locations, groupById, branchById, divisionById, includeInactiveId, value]);
 
   const totalMatches = grouped.reduce((sum, g) => sum + g.locs.length, 0);
 
@@ -74,14 +66,6 @@ export function LocationPicker({
       <label className="label" htmlFor={id}>
         {label}
       </label>
-      <input
-        type="search"
-        aria-label={`Search ${label.toLowerCase()}`}
-        placeholder="Type to find a location, group or branch"
-        className="field"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
       <select
         id={id}
         required={required}
@@ -90,7 +74,7 @@ export function LocationPicker({
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
-        <option value="">{totalMatches === 0 ? "No matching locations" : "Choose a location…"}</option>
+        <option value="">{totalMatches === 0 ? "No locations available" : "Choose a location…"}</option>
         {grouped.map((g) => (
           <optgroup key={g.heading} label={g.heading}>
             {g.locs.map((l) => (
