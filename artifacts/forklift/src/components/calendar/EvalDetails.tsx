@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { IconClipboardList } from "@tabler/icons-react";
 import { useAuth } from "@/auth/AuthProvider";
 import {
   OPEN_STATUSES, STATUS_META, fmtTime12, parseIsoDate, runEvalState,
@@ -9,6 +10,7 @@ import {
 import { appointmentsApi } from "@/data/appointments";
 import { evalsApi, equipLabel } from "@/data/evals";
 import { setupApi } from "@/data/setup";
+import { InstructorRosterModal } from "./InstructorRosterModal";
 
 interface Props {
   appt: CalAppt;
@@ -16,6 +18,7 @@ interface Props {
   onClose: () => void;
   onSelectAppt?: (id: string) => void;
   onEditAppt?: (appt: CalAppt) => void;
+  onRosterOpenChange?: (open: boolean) => void;
 }
 
 const rawErr = (e: unknown): string => {
@@ -50,12 +53,13 @@ function ReasonPicker({
   );
 }
 
-export function EvalDetails({ appt, conflicts = [], onClose, onSelectAppt, onEditAppt }: Props) {
+export function EvalDetails({ appt, conflicts = [], onClose, onSelectAppt, onEditAppt, onRosterOpenChange }: Props) {
   const { role, can, profile } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
 
   const [mode, setMode] = useState<null | "propose" | "decline" | "cancel" | "reschedule-group">(null);
+  const [rosterOpen, setRosterOpen] = useState(false);
   const [reasonId, setReasonId] = useState("");
   const [reasonText, setReasonText] = useState("");
   const [pDate, setPDate] = useState(appt.appt_date);
@@ -75,12 +79,20 @@ export function EvalDetails({ appt, conflicts = [], onClose, onSelectAppt, onEdi
     setGDate(appt.appt_date); setGTime(appt.appt_time.slice(0, 5)); setGDur(appt.duration_min); setGEval(appt.evaluator_id);
   }, [appt.id, appt.appt_date, appt.appt_time, appt.duration_min, appt.evaluator_id]);
 
+  useEffect(() => {
+    onRosterOpenChange?.(rosterOpen);
+    return () => {
+      if (rosterOpen) onRosterOpenChange?.(false);
+    };
+  }, [rosterOpen, onRosterOpenChange]);
+
   const groupMembers = useQuery({
     queryKey: ["appt-group", appt.group_id],
     queryFn: () => appointmentsApi.byGroup(appt.group_id!),
     enabled: !!appt.group_id,
   });
   const groups = useQuery({ queryKey: ["setup-groups"], queryFn: setupApi.groups });
+  const locations = useQuery({ queryKey: ["setup-locations"], queryFn: setupApi.locations });
   const equipAll = useQuery({ queryKey: ["equipment-all"], queryFn: evalsApi.equipment });
   const evaluators = useQuery({ queryKey: ["evaluators"], queryFn: appointmentsApi.evaluators, enabled: mode === "reschedule-group" });
   const msgs = useQuery({ queryKey: ["appt-msgs", appt.id], queryFn: () => appointmentsApi.messages(appt.id) });
@@ -183,9 +195,19 @@ export function EvalDetails({ appt, conflicts = [], onClose, onSelectAppt, onEdi
         <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-bold ${meta.bg} ${meta.border} ${meta.text}`}>{meta.label}</span>
-        {isGroup && <span className="badge badge-off">Group of {members.length}</span>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-bold ${meta.bg} ${meta.border} ${meta.text}`}>{meta.label}</span>
+          {isGroup && <span className="badge badge-off">Group of {members.length}</span>}
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary min-h-9 h-9 px-3 text-xs"
+          onClick={() => setRosterOpen(true)}
+        >
+          <IconClipboardList size={16} aria-hidden="true" />
+          Roster sheet
+        </button>
       </div>
 
       {conflicts.length > 0 && (
@@ -351,6 +373,14 @@ export function EvalDetails({ appt, conflicts = [], onClose, onSelectAppt, onEdi
           </form>
         )}
       </div>
+      <InstructorRosterModal
+        open={rosterOpen}
+        primaryAppt={appt}
+        members={members}
+        equipment={equipAll.data ?? []}
+        location={locations.data?.find((l) => l.id === appt.building_id)}
+        onClose={() => setRosterOpen(false)}
+      />
     </section>
   );
 }

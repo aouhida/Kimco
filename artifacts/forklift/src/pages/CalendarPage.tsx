@@ -43,9 +43,11 @@ export function CalendarPage() {
   const [winWidth, setWinWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
   const [schedPerson, setSchedPerson] = useState<PersonRow | null>(null);
   const [editAppt, setEditAppt] = useState<CalAppt | null>(null);
-  const dialogOpen = !!schedPerson || !!editAppt;
-  const dialogOpenRef = useRef(dialogOpen);
-  dialogOpenRef.current = dialogOpen;
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const schedDialogOpen = !!schedPerson || !!editAppt;
+  const anyModalOpen = schedDialogOpen || rosterOpen;
+  const dialogOpenRef = useRef(anyModalOpen);
+  dialogOpenRef.current = anyModalOpen;
   const paneRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -85,7 +87,7 @@ export function CalendarPage() {
   const apptsQ = useQuery({
     queryKey: ["cal-appts", range.start, range.end],
     queryFn: () => appointmentsApi.range(range.start, range.end),
-    refetchInterval: dialogOpen ? false : 60_000,
+    refetchInterval: anyModalOpen ? false : 60_000,
   });
 
   // CAL-12: Recert due only when user has report_due
@@ -93,14 +95,14 @@ export function CalendarPage() {
     queryKey: ["cal-recert", range.start, range.end],
     queryFn: reportsApi.peopleStatus,
     enabled: can("report_due") >= 1,
-    refetchInterval: dialogOpen ? false : 60_000,
+    refetchInterval: anyModalOpen ? false : 60_000,
   });
 
   // CAL-13: Needs your answer
   const needsQ = useQuery({
     queryKey: ["cal-needs-answer", todayIso],
     queryFn: () => appointmentsApi.needsAnswer(todayIso),
-    refetchInterval: dialogOpen ? false : 60_000,
+    refetchInterval: anyModalOpen ? false : 60_000,
   });
 
   // Selected appointment fallback if opened from NeedsAnswer or deep link outside current range
@@ -253,13 +255,13 @@ export function CalendarPage() {
       {apptsQ.error && <p role="alert" className="font-semibold text-red-800">{plainMessage(apptsQ.error)}</p>}
 
       {/* Main 3-column desktop / stacked <=1000px layout */}
-      <div className={`no-print grid gap-4 ${isStacked ? "grid-cols-1" : selectedAppt ? "grid-cols-[240px_minmax(0,1fr)_340px]" : "grid-cols-[240px_minmax(0,1fr)]"}`}>
-        <aside className="space-y-4">
+      <div className={`grid gap-4 ${rosterOpen ? "" : "no-print"} ${isStacked ? "grid-cols-1" : selectedAppt ? "grid-cols-[240px_minmax(0,1fr)_340px]" : "grid-cols-[240px_minmax(0,1fr)]"}`}>
+        <aside className="no-print space-y-4">
           <MiniMonth anchorDate={date} todayIso={todayIso} shadedDays={shadedDays} onSelectDate={(iso) => setSession({ date: iso })} />
           <NeedsAnswerList items={needsAnswerItems} onPick={(d, id) => { setSession({ date: d, selectedId: id }); }} />
         </aside>
 
-        <div className="min-w-0">
+        <div className="no-print min-w-0">
           {view === "month" ? (
             <MonthGrid
               days={range.days} anchorDate={date} todayIso={todayIso} items={items}
@@ -290,13 +292,15 @@ export function CalendarPage() {
               onClose={() => setSession({ selectedId: null })}
               onSelectAppt={(id) => setSession({ selectedId: id })}
               onEditAppt={(a) => setEditAppt(a)}
+              onRosterOpenChange={setRosterOpen}
             />
           </div>
         )}
       </div>
 
-      {/* CAL-110: Printable schedule table */}
-      <div className="hidden print:block space-y-3">
+      {/* CAL-110: Printable schedule table (active only when roster sheet modal is closed) */}
+      {!rosterOpen && (
+      <div className="print-area hidden print:block space-y-3">
         <div>
           <h1 className="text-xl font-bold">{view === "day" ? "Daily" : view === "week" ? "Weekly" : "Monthly"} eval schedule — {rangeLabel}</h1>
           <p className="text-xs text-slate-700">Filters: {activeFilterSummary}</p>
@@ -324,9 +328,10 @@ export function CalendarPage() {
           </tbody>
         </table>
       </div>
+      )}
 
       <ScheduleEvalDialog
-        open={dialogOpen}
+        open={schedDialogOpen}
         initialPerson={schedPerson}
         editAppt={editAppt}
         initialDate={date}

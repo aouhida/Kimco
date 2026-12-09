@@ -38,9 +38,11 @@ body { @apply bg-slate-50 text-slate-900 antialiased; font-family: var(--font-sa
   @page { size: letter portrait; margin: 0.5in; }
   body * { visibility: hidden; }
   .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; left: 0; top: 0; width: 7.5in; overflow: visible; }
+  .print-area { position: absolute; left: 0; top: 0; width: 7.5in; overflow: visible; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .no-print { display: none !important; }
   .badge-sheet { break-after: page; }
   .badge-sheet:last-child { break-after: auto; }
   .badge-fold { break-inside: avoid; }
+  .roster-row { break-inside: avoid; }
+  .roster-footer { break-inside: avoid; }
 }
