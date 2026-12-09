@@ -1,3 +1,4 @@
+import { EquipmentConfigPicker } from "@/components/shared/EquipmentConfigPicker";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { plainMessage } from "@/lib/errors";
@@ -25,6 +26,8 @@ export function SchedulePage() {
   const ids = picked.map((p) => p.employee_id);
   const allowed = useQuery({ queryKey: ["evaluators-for", ids], queryFn: () => appointmentsApi.evaluatorsFor(ids), enabled: ids.length > 0 });
   const equipment = useQuery({ queryKey: ["equipment", building], queryFn: () => appointmentsApi.equipment(building), enabled: !!building });
+  const allEquipment = useQuery({ queryKey: ["all-equipment"], queryFn: appointmentsApi.allEquipment });
+  const locEquipIds = useMemo(() => new Set((equipment.data ?? []).map((e) => e.config_id)), [equipment.data]);
   useEffect(() => { setConfigs(new Set()); setWarn(null); }, [building]);
   useEffect(() => { setWarn(null); }, [evaluator, date, time, duration]);
 
@@ -87,9 +90,12 @@ export function SchedulePage() {
           <select id="s-dur" className="field" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>{[30, 60, 90, 120, 180, 240].map((m) => <option key={m} value={m}>{m >= 60 ? `${m / 60} hr${m > 60 ? "s" : ""}` : `${m} min`}</option>)}</select></div>
         <div><label className="label" htmlFor="s-notes">Note (optional)</label><input id="s-notes" className="field" maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
       </div>
-      {building && (equipment.data?.length ?? 0) > 0 && (
-        <fieldset><legend className="label">Equipment at this location (optional)</legend>
-          <div className="grid gap-x-4 sm:grid-cols-2">{equipment.data!.map((e) => <label key={e.config_id} className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={configs.has(e.config_id)} onChange={() => toggle(e.config_id)} />{e.equipment_type} · {e.brand} · {e.attachment} · {e.power_train}</label>)}</div></fieldset>)}
+      <EquipmentConfigPicker
+        allEquipment={allEquipment.data ?? []}
+        locationEquipmentIds={locEquipIds}
+        selected={[...configs]}
+        onChange={(ids) => setConfigs(new Set(ids))}
+      />
       {warn && (
         <div role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-3">
           <p className="font-semibold">This Certifier already has an eval at another location around that time:</p>

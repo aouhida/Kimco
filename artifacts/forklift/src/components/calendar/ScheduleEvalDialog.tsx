@@ -8,7 +8,7 @@ import {
 import { appointmentsApi, type Conflict } from "@/data/appointments";
 import { setupApi } from "@/data/setup";
 import { rosterApi, type PersonRow } from "@/data/roster";
-import { equipLabel } from "@/data/evals";
+import { EquipmentConfigPicker } from "@/components/shared/EquipmentConfigPicker";
 
 interface Props {
   open: boolean;
@@ -86,6 +86,12 @@ export function ScheduleEvalDialog({ open, initialPerson, editAppt, initialDate,
     queryFn: () => appointmentsApi.equipment(buildingId),
     enabled: open && !!buildingId,
   });
+  const allEquipment = useQuery({
+    queryKey: ["all-equipment"],
+    queryFn: appointmentsApi.allEquipment,
+    enabled: open,
+  });
+  const locEquipIds = useMemo(() => new Set((equipment.data ?? []).map((e) => e.config_id)), [equipment.data]);
 
   // CAL-102 & CAL-103: Cert type default & pre-checked equipment by building_id
   const personCerts = useQuery({
@@ -102,9 +108,9 @@ export function ScheduleEvalDialog({ open, initialPerson, editAppt, initialDate,
         : certTypes.data.find((c) => /new/i.test(c.name));
       if (want) setCertTypeId(want.id);
     }
-    const avail = new Set((equipment.data ?? []).map((e) => e.config_id));
+    const avail = new Set((allEquipment.data ?? []).map((e) => e.config_id));
     setConfigs(personCerts.data.activeConfigIds.filter((id) => avail.has(id)));
-  }, [personCerts.data, equipment.data, certTypes.data, isEdit, userPickedCert]);
+  }, [personCerts.data, allEquipment.data, certTypes.data, isEdit, userPickedCert]);
 
   // CAL-104: Required test chips via missing_gates
   const schedGates = useQuery({
@@ -264,22 +270,13 @@ export function ScheduleEvalDialog({ open, initialPerson, editAppt, initialDate,
             </div>
           )}
 
-          {/* Equipment checkboxes */}
-          {buildingId && (
-            <fieldset className="space-y-1">
-              <legend className="label">Equipment to evaluate (optional)</legend>
-              {equipment.data?.length === 0 && <p className="text-sm text-slate-600">No equipment set up at this location.</p>}
-              <div className="grid gap-1 sm:grid-cols-2">
-                {equipment.data?.map((eq) => (
-                  <label key={eq.config_id} className="flex min-h-10 items-center gap-2 text-sm">
-                    <input type="checkbox" className="h-4 w-4" checked={configs.includes(eq.config_id)}
-                      onChange={(e) => { setConfigs((c) => e.target.checked ? [...c, eq.config_id] : c.filter((x) => x !== eq.config_id)); resetWarn(); }} />
-                    {equipLabel(eq)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
+          {/* Equipment to evaluate: all active equipment grouped by type, location items highlighted */}
+          <EquipmentConfigPicker
+            allEquipment={allEquipment.data ?? []}
+            locationEquipmentIds={locEquipIds}
+            selected={configs}
+            onChange={(ids) => { setConfigs(ids); resetWarn(); }}
+          />
 
           {/* CAL-107: Group — add up to 11 more people (12 total) */}
           {!isEdit && (
@@ -318,20 +315,17 @@ export function ScheduleEvalDialog({ open, initialPerson, editAppt, initialDate,
                     <option value="">Certification type…</option>
                     {certTypes.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
-                  {(equipment.data?.length ?? 0) > 0 && (
-                    <div className="grid gap-1 sm:grid-cols-2">
-                      {equipment.data!.map((eq) => (
-                        <label key={eq.config_id} className="flex items-center gap-1.5 text-xs">
-                          <input type="checkbox" checked={ex.configs.includes(eq.config_id)}
-                            onChange={(e) => {
-                              setExtras((a) => a.map((item, i) => i === idx ? { ...item, configs: e.target.checked ? [...item.configs, eq.config_id] : item.configs.filter((x) => x !== eq.config_id) } : item));
-                              resetWarn();
-                            }} />
-                          {equipLabel(eq)}
-                        </label>
-                      ))}
-                    </div>
-                  )}
+                  <EquipmentConfigPicker
+                    compact
+                    label="Equipment for this person"
+                    allEquipment={allEquipment.data ?? []}
+                    locationEquipmentIds={locEquipIds}
+                    selected={ex.configs}
+                    onChange={(ids) => {
+                      setExtras((a) => a.map((item, i) => i === idx ? { ...item, configs: ids } : item));
+                      resetWarn();
+                    }}
+                  />
                 </div>
               ))}
             </div>

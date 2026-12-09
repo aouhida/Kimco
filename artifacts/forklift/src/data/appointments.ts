@@ -28,6 +28,8 @@ export const appointmentsApi = {
   certTypes: async () => unwrap<CertType[]>("select cert_types", await supabase().from("cert_types").select("id,name,code,icon,color").eq("active", true).order("sort_order").order("name")),
   equipment: async (building: string) => unwrap<Equip[]>("select v_building_equipment",
     await supabase().from("v_building_equipment").select("config_id,equipment_type,brand,attachment,power_train").eq("building_id", building).eq("available", true)),
+  allEquipment: async () => unwrap<Equip[]>("select v_equipment",
+    await supabase().from("v_equipment").select("config_id,equipment_type,brand,attachment,power_train").eq("active", true).order("equipment_type").order("brand")),
   personCertsAtBuilding: async (employeeId: string, buildingId: string) => {
     const [statusRows, cfgRows] = await Promise.all([
       unwrap<{ certification_id: string; status: string }[]>("select v_certifications",
