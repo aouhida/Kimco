@@ -6,6 +6,8 @@ import { plainMessage } from "@/lib/errors";
 import { rosterApi } from "@/data/roster";
 import { setupApi } from "@/data/setup";
 import { recordsApi, type RecordRow } from "@/data/records";
+import { listsApi } from "@/data/lists";
+import { MachinePicker } from "@/components/shared/MachinePicker";
 import { EidLink } from "@/components/employees/EidLink";
 
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -21,6 +23,7 @@ function AddRecord({ onDone }: { onDone: () => void }) {
   const [doc, setDoc] = useState(""); const [cert, setCert] = useState(""); const [building, setBuilding] = useState("");
   const [date, setDate] = useState(today()); const [result, setResult] = useState("pass"); const [score, setScore] = useState("");
   const [proctor, setProctor] = useState(""); const [notes, setNotes] = useState(""); const [file, setFile] = useState<File | null>(null);
+  const [machines, setMachines] = useState<string[]>([]);
   const [fileErr, setFileErr] = useState<string | null>(null);
 
   const matches = useMemo(() => {
@@ -35,7 +38,7 @@ function AddRecord({ onDone }: { onDone: () => void }) {
   const save = useMutation({
     mutationFn: () => recordsApi.add({
       employeeId: empId, eid: person!.bullhorn_id, docType: doc, certType: cert, building, date,
-      passed: isTest ? result === "pass" : null, score: isTest && score !== "" ? Number(score) : null, proctor, notes, file,
+      passed: isTest ? result === "pass" : null, score: isTest && score !== "" ? Number(score) : null, proctor, notes, file, configIds: machines,
     }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["records"] }); onDone(); },
   });
@@ -74,6 +77,7 @@ function AddRecord({ onDone }: { onDone: () => void }) {
           <div><label className="label" htmlFor="r-score">Score (optional)</label><input id="r-score" type="number" min={0} max={100} step="0.01" className="field" value={score} onChange={(e) => setScore(e.target.value)} /></div></>}
         <div><label className="label" htmlFor="r-pro">Proctor (optional)</label><input id="r-pro" className="field" value={proctor} onChange={(e) => setProctor(e.target.value)} /></div>
       </div>
+      <MachinePicker selected={machines} onChange={setMachines} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div><label className="label" htmlFor="r-notes">Notes (optional)</label><input id="r-notes" className="field" maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
         <div><label className="label" htmlFor="r-file">File (PDF, JPEG or PNG, up to 10 MB)</label><input id="r-file" type="file" accept="application/pdf,image/jpeg,image/png" className="field pt-2" onChange={(e) => pickFile(e.target.files?.[0])} />
@@ -110,6 +114,8 @@ function RemoveFile({ rec, onDone }: { rec: RecordRow; onDone: () => void }) {
 export function RecordsPage() {
   const { can, role } = useAuth();
   const records = useQuery({ queryKey: ["records"], queryFn: recordsApi.list });
+  const eqTypes = useQuery({ queryKey: ["l-types"], queryFn: listsApi.equipmentTypes.list });
+  const machineName = (id: string) => eqTypes.data?.find((t) => t.id === id)?.name;
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<RecordRow | null>(null);
   const [q, setQ] = useState(""); const [type, setType] = useState("");
@@ -131,12 +137,13 @@ export function RecordsPage() {
       <Err e={records.error ?? open.error} />
       <p className="text-sm text-slate-700">{rows.length} record{rows.length === 1 ? "" : "s"}</p>
       <div className="card overflow-x-auto p-0"><table className="w-full text-left text-sm"><caption className="sr-only">Training records</caption>
-        <thead className="bg-slate-100"><tr><th className="p-3">Date</th><th className="p-3">Person</th><th className="p-3">Type</th><th className="p-3">Result</th><th className="p-3">Location</th><th className="p-3">File</th></tr></thead>
+        <thead className="bg-slate-100"><tr><th className="p-3">Date</th><th className="p-3">Person</th><th className="p-3">Type</th><th className="p-3">Machines</th><th className="p-3">Result</th><th className="p-3">Location</th><th className="p-3">File</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.id} className="border-t border-slate-200">
             <td className="p-3 whitespace-nowrap">{r.record_date}</td>
             <td className="p-3 font-semibold">{r.first_name} {r.last_name} <span className="font-normal text-slate-600">(<EidLink employeeId={r.employee_id} eid={r.bullhorn_id} />)</span></td>
             <td className="p-3">{r.doc_type}<span className="block text-slate-600">{r.cert_type}</span></td>
+            <td className="p-3">{(r.config_ids ?? []).map(machineName).filter(Boolean).join(", ") || "—"}</td>
             <td className="p-3">{r.is_test ? <span className={`badge ${r.passed ? "badge-ok" : "badge-bad"}`}>{r.passed ? "Pass" : "Fail"}{r.score != null ? ` ${r.score}` : ""}</span> : <span className="badge badge-off">On record</span>}</td>
             <td className="p-3">{r.building}<span className="block text-slate-600">{r.client}</span></td>
             <td className="p-3 space-x-2">

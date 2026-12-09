@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { plainMessage } from "@/lib/errors";
 import { recordsApi, type WrittenTestRow } from "@/data/records";
-import type { GateRuleRow, DocTypeRow } from "@/data/lists";
+import { listsApi, type GateRuleRow, type DocTypeRow } from "@/data/lists";
+import { MachinePicker } from "@/components/shared/MachinePicker";
 import type { CertType } from "@/data/appointments";
 import type { Group, Location } from "@/data/setup";
 import type { RosterEmployee } from "@/data/employees";
@@ -58,6 +59,7 @@ function RecordInlineForm({
   const [score, setScore] = useState(editing?.score != null ? String(editing.score) : "");
   const [proctor, setProctor] = useState(editing?.proctor ?? "");
   const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [machines, setMachines] = useState<string[]>(editing?.config_ids ?? []);
   const [file, setFile] = useState<File | null>(null);
   const [fileErr, setFileErr] = useState<string | null>(null);
 
@@ -94,6 +96,7 @@ function RecordInlineForm({
         proctor,
         notes,
         file,
+        configIds: machines,
       };
       if (editing) {
         return recordsApi.update({ ...payload, id: editing.id, existingFilePath: editing.file_path });
@@ -171,6 +174,8 @@ function RecordInlineForm({
         </div>
       </div>
 
+      <MachinePicker selected={machines} onChange={setMachines} />
+
       <div>
         <label className="label text-xs" htmlFor="emp-rec-file">
           {editing?.file_path ? "Replace file (optional, PDF/JPEG/PNG up to 10 MB)" : "File (PDF, JPEG or PNG, up to 10 MB)"}
@@ -236,6 +241,8 @@ export function RecordsSection({
   });
 
   const docById = useMemo(() => new Map(docTypes.map((d) => [d.id, d])), [docTypes]);
+  const eqTypesQ = useQuery({ queryKey: ["l-types"], queryFn: listsApi.equipmentTypes.list });
+  const eqById = useMemo(() => new Map((eqTypesQ.data ?? []).map((e) => [e.id, e.name])), [eqTypesQ.data]);
   const certTypeById = useMemo(() => new Map(certTypes.map((c) => [c.id, c])), [certTypes]);
 
   // Required-test chips for the person's home location (respecting doc_gate_rules overrides)

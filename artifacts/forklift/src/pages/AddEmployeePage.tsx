@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { plainMessage } from "@/lib/errors";
-import { todayInTz } from "@/calendar/calendarLogic";
 import { setupApi } from "@/data/setup";
 import { listsApi } from "@/data/lists";
 import type { RosterEmployee } from "@/data/employees";
@@ -10,7 +9,6 @@ import { EidLink } from "@/components/employees/EidLink";
 import { StepBar, type WizardStepDef, type WizardStepId } from "@/components/addEmployee/StepBar";
 import { DetailsStep } from "@/components/addEmployee/DetailsStep";
 import { PhotoStep } from "@/components/addEmployee/PhotoStep";
-import { TrainingRecordStep, type SavedRecordSummary } from "@/components/addEmployee/TrainingRecordStep";
 import { DoneStep } from "@/components/addEmployee/DoneStep";
 
 export function AddEmployeePage() {
@@ -18,22 +16,19 @@ export function AddEmployeePage() {
   const qc = useQueryClient();
 
   const photoStepEnabled = can("photo_upload") >= 1;
-  const recordStepEnabled = can("tests") === 2;
 
   const steps = useMemo<WizardStepDef[]>(() => {
     const list: WizardStepDef[] = [{ id: "details", label: "Details" }];
     if (photoStepEnabled) list.push({ id: "photo", label: "Photo" });
-    if (recordStepEnabled) list.push({ id: "record", label: "Training record" });
     list.push({ id: "done", label: "Done" });
     return list;
-  }, [photoStepEnabled, recordStepEnabled]);
+  }, [photoStepEnabled]);
 
   const [stepId, setStepId] = useState<WizardStepId>("details");
   const [savedEmployee, setSavedEmployee] = useState<RosterEmployee | null>(null);
   const [savedLocLabel, setSavedLocLabel] = useState<string>("");
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [savedRecord, setSavedRecord] = useState<SavedRecordSummary | null>(null);
   const [resetKey, setResetKey] = useState(0);
 
   const divisionsQ = useQuery({ queryKey: ["setup-divisions"], queryFn: setupApi.divisions });
@@ -53,10 +48,6 @@ export function AddEmployeePage() {
     const idx = steps.findIndex((s) => s.id === from);
     return steps[idx + 1]?.id ?? "done";
   };
-
-  const savedLoc = savedEmployee ? locations.find((l) => l.id === savedEmployee.home_building_id) : undefined;
-  const savedGroup = savedLoc ? groups.find((g) => g.id === savedLoc.campus_id) : undefined;
-  const todayIso = todayInTz(savedGroup?.timezone);
 
   const insertIntoRosterCache = (emp: RosterEmployee) => {
     qc.setQueryData<RosterEmployee[]>(["employees-roster"], (prev) => {
@@ -86,21 +77,11 @@ export function AddEmployeePage() {
     }
   };
 
-  const handleRecordSaved = (summary: SavedRecordSummary) => {
-    setSavedRecord(summary);
-    void qc.invalidateQueries({ queryKey: ["employees-test-status"] });
-    if (savedEmployee) {
-      void qc.invalidateQueries({ queryKey: ["emp-records", savedEmployee.id] });
-    }
-    setStepId(nextStepId("record"));
-  };
-
   const handleAddAnother = () => {
     setSavedEmployee(null);
     setSavedLocLabel("");
     setBannerMsg(null);
     setPhotoPreviewUrl(null);
-    setSavedRecord(null);
     setStepId("details");
     setResetKey((k) => k + 1);
   };
@@ -110,13 +91,12 @@ export function AddEmployeePage() {
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <p className="text-sm text-slate-700">
-        Add one person at a time. Use the Bullhorn ID as the EID. You can take the badge photo and capture a training record with your phone camera.
+        Add one person quickly using their Bullhorn ID, and optionally add their badge photo. Training records and eval scheduling are handled under Certification.
       </p>
 
       <div className="card space-y-4">
         <StepBar steps={steps} currentIndex={currentIndex} />
 
-        {/* ADD-05: After step 1, show who is being worked on */}
         {savedEmployee && stepId !== "details" && (
           <div className="rounded-lg border border-navy-200 bg-navy-50 px-3 py-2 text-sm text-navy-950">
             <span className="font-bold">{savedEmployee.first_name} {savedEmployee.last_name}</span>
@@ -163,37 +143,11 @@ export function AddEmployeePage() {
           />
         )}
 
-        {stepId === "record" && savedEmployee && (
-          <TrainingRecordStep
-            employee={savedEmployee}
-            todayIso={todayIso}
-            locations={locations}
-            groups={groups}
-            branches={branches}
-            divisions={divisions}
-            canGoBack={photoStepEnabled}
-            onBack={() => {
-              setBannerMsg(null);
-              setStepId("photo");
-            }}
-            onSaved={handleRecordSaved}
-            onSkip={() => {
-              setBannerMsg(null);
-              setStepId(nextStepId("record"));
-            }}
-          />
-        )}
-
         {stepId === "done" && savedEmployee && (
           <DoneStep
             employee={savedEmployee}
-            locationCode={savedLoc?.code ?? null}
-            groupName={savedGroup?.name ?? null}
-            todayIso={todayIso}
             photoStepEnabled={photoStepEnabled}
-            recordStepEnabled={recordStepEnabled}
-            hasPhoto={Boolean(photoPreviewUrl || savedEmployee.photo_path)}
-            savedRecord={savedRecord}
+            hasPhoto={Boolean(savedEmployee.photo_path)}
             onAddAnother={handleAddAnother}
           />
         )}
