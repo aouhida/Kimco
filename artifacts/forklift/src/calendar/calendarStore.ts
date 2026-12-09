@@ -38,3 +38,7 @@ export function useCalendarSession() {
   };
   return [state, update] as const;
 }
+
+export function setCalendarSession(patch: Partial<CalendarSessionState>) {
+  saved = { ...saved, ...patch, filters: patch.filters ? { ...saved.filters, ...patch.filters } : saved.filters };
+}

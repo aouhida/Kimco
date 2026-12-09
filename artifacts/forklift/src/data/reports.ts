@@ -4,7 +4,7 @@ import { rpc } from "./rpc";
 
 export interface PersonStatus {
   employee_id: string; bullhorn_id: number; first_name: string; last_name: string;
-  employee_status: string; building: string | null; campus: string | null;
+  employee_status: string; building: string | null; campus: string | null; home_building_id: string | null;
   has_photo: boolean; has_test: boolean; first_eval: string | null;
   expires_on: string | null; days_left: number | null;
   active_lines: number; cert_buildings: number; bldg_list: string | null;
@@ -39,7 +39,7 @@ export const reportsApi = {
     rpc<void>("log_print", { p_what: what, p_employee: employee ?? null, p_note: note ?? null }),
   peopleStatus: async () => unwrap<PersonStatus[]>("select v_person_status",
     await supabase().from("v_person_status")
-      .select("employee_id,bullhorn_id,first_name,last_name,employee_status,building,campus,has_photo,has_test,first_eval,expires_on,days_left,active_lines,cert_buildings,bldg_list,expired_lines,cert_status,last_printed")
+      .select("employee_id,bullhorn_id,first_name,last_name,employee_status,building,campus,home_building_id,has_photo,has_test,first_eval,expires_on,days_left,active_lines,cert_buildings,bldg_list,expired_lines,cert_status,last_printed")
       .order("last_name").order("first_name").limit(3000)),
   certifications: async () => unwrap<FullCertRow[]>("select v_certifications",
     await supabase().from("v_certifications")

@@ -1,143 +1,386 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
-import { plainMessage } from "@/lib/errors";
-import { reportsApi, type PersonStatus } from "@/data/reports";
-import { EidLink } from "@/components/employees/EidLink";
+import {
+  addDaysIso, getDateRange, parseIsoDate, shiftAnchorDate, todayInTz,
+  type CalView,
+} from "@/calendar/calendarLogic";
+import { setCalendarSession } from "@/calendar/calendarStore";
+import {
+  EMPTY_SCOPE, computeAccountBreakdown, computeEvalSchedule, computeEvaluatorResults,
+  computeFollowUps, computeKpis, computeLast30Days, computeMyDay, computeReadyToSchedule,
+  computeRecertComingUp, computeWaitingOnMe, filterActivePeople, resolveScopeBuildingIds,
+  type DashAppt, type ScopeSelection,
+} from "@/dashboard/dashboardMath";
+import { dashboardApi } from "@/data/dashboard";
+import { appointmentsApi } from "@/data/appointments";
+import { reportsApi } from "@/data/reports";
+import { setupApi } from "@/data/setup";
+import { ScopeFilter } from "@/components/dashboard/ScopeFilter";
+import { KpiTiles } from "@/components/dashboard/KpiTiles";
+import { FollowUpsCard } from "@/components/dashboard/FollowUpsCard";
+import { MyDayCard } from "@/components/dashboard/MyDayCard";
+import { WaitingOnMeCard } from "@/components/dashboard/WaitingOnMeCard";
+import { ReadyToScheduleCard } from "@/components/dashboard/ReadyToScheduleCard";
+import { EvaluatorResultsCard } from "@/components/dashboard/EvaluatorResultsCard";
+import { EvalScheduleCard } from "@/components/dashboard/EvalScheduleCard";
+import { RecertComingUpCard, WINDOW_LABELS } from "@/components/dashboard/RecertComingUpCard";
+import { Last30DaysCard } from "@/components/dashboard/Last30DaysCard";
+import { EvalDetails } from "@/components/calendar/EvalDetails";
+import { ScheduleEvalDialog } from "@/components/calendar/ScheduleEvalDialog";
 
-type TileKey = "active" | "current" | "due" | "nocert" | "expired" | "test" | "photo" | "print";
+const KPI_KEYS = [
+  "dash_kpi_active", "dash_kpi_current", "dash_kpi_due", "dash_kpi_nocert",
+  "dash_kpi_expired", "dash_kpi_test", "dash_kpi_photo", "dash_kpi_print",
+];
 
-const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString("en-CA"); };
+function formatRangeLabel(view: CalView, start: string, end: string, anchor: string) {
+  const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) =>
+    parseIsoDate(iso).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+  if (view === "day") return fmt(anchor, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  if (view === "month") return fmt(anchor, { month: "long", year: "numeric" });
+  return `${fmt(start, { month: "short", day: "numeric" })} to ${fmt(end, { month: "short", day: "numeric", year: "numeric" })}`;
+}
 
 export function DashboardPage() {
-  const { can } = useAuth();
-  const people = useQuery({ queryKey: ["dash-people"], queryFn: reportsApi.peopleStatus });
-  const recent = useQuery({ queryKey: ["dash-evals"], queryFn: () => reportsApi.evalLog(daysAgo(30)), enabled: can("dash_activity") >= 1 && can("report_activity") >= 1 });
-  const [campus, setCampus] = useState("");
-  const [building, setBuilding] = useState("");
-  const [selected, setSelected] = useState<TileKey | null>(null);
-  const [windowDays, setWindowDays] = useState(60);
+  const { role, can, profile } = useAuth();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const isClient = role === "client";
+  const isAdmin = role === "admin";
+  const canSchedule = isAdmin || (!isClient && can("schedule") >= 1);
 
-  const active = useMemo(() => (people.data ?? []).filter((p) => p.employee_status === "active"), [people.data]);
-  const campuses = useMemo(() => [...new Set(active.map((p) => p.campus).filter(Boolean) as string[])].sort(), [active]);
-  const buildings = useMemo(() => [...new Set(active.filter((p) => !campus || p.campus === campus).map((p) => p.building).filter(Boolean) as string[])].sort(), [active, campus]);
-  const filtered = useMemo(() => active.filter((p) => (!campus || p.campus === campus) && (!building || p.building === building)), [active, campus, building]);
+  const storageKey = profile?.id ? `dash-account-scope:${profile.id}` : null;
+  const [scope, setScope] = useState<ScopeSelection>(() => {
+    if (!storageKey) return EMPTY_SCOPE;
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      if (Array.isArray(saved)) return { ...EMPTY_SCOPE, accountIds: saved };
+    } catch { /* ignore */ }
+    return EMPTY_SCOPE;
+  });
 
-  const buckets: Record<TileKey, PersonStatus[]> = useMemo(() => ({
-    active: filtered,
-    current: filtered.filter((p) => p.cert_status === "Current"),
-    due: filtered.filter((p) => p.cert_status === "Recert due"),
-    nocert: filtered.filter((p) => p.active_lines === 0),
-    expired: filtered.filter((p) => p.expired_lines > 0),
-    test: filtered.filter((p) => !p.has_test),
-    photo: filtered.filter((p) => !p.has_photo),
-    print: filtered.filter((p) => p.active_lines > 0 && !p.last_printed),
-  }), [filtered]);
+  useEffect(() => {
+    if (!storageKey) return;
+    try { localStorage.setItem(storageKey, JSON.stringify(scope.accountIds)); } catch { /* ignore */ }
+  }, [storageKey, scope.accountIds]);
 
-  const allTiles: { key: TileKey; perm: string; label: string; desc: string; tone: string }[] = [
-    { key: "active", perm: "dash_kpi_active", label: "Active employees", desc: "Active people in your scope", tone: "border-slate-300" },
-    { key: "current", perm: "dash_kpi_current", label: "Current", desc: "Certified with no recert due soon", tone: "border-emerald-500" },
-    { key: "due", perm: "dash_kpi_due", label: "Recert due", desc: "Active cert expiring within alert window", tone: "border-amber-500" },
-    { key: "nocert", perm: "dash_kpi_nocert", label: "No active certs", desc: "Active people with zero active certs", tone: "border-slate-400" },
-    { key: "expired", perm: "dash_kpi_expired", label: "Expired equipment", desc: "Have one or more expired machine certs", tone: "border-red-500" },
-    { key: "test", perm: "dash_kpi_test", label: "Missing required test", desc: "No passing required test on file", tone: "border-amber-400" },
-    { key: "photo", perm: "dash_kpi_photo", label: "Missing photo", desc: "No badge photo uploaded yet", tone: "border-amber-400" },
-    { key: "print", perm: "dash_kpi_print", label: "Badge never printed", desc: "Certified but badge has not been printed", tone: "border-sky-500" },
-  ];
-  const tiles = allTiles.filter((t) => can(t.perm) >= 1);
+  const [fuWindow, setFuWindow] = useState<number | null>(30);
+  const [rtsWindow, setRtsWindow] = useState<number>(60);
+  const [recertWindow, setRecertWindow] = useState<number>(90);
+  const [schedView, setSchedView] = useState<CalView>("week");
+  const [schedDate, setSchedDate] = useState<string>(() => todayInTz());
+  const [openAppt, setOpenAppt] = useState<DashAppt | null>(null);
+  const [editAppt, setEditAppt] = useState<DashAppt | null>(null);
 
-  const upcoming = useMemo(() => filtered
-    .filter((p) => p.expires_on && p.days_left !== null && p.days_left <= windowDays)
-    .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999)), [filtered, windowDays]);
+  // Setup lookups (always small & shared)
+  const accountsQ = useQuery({ queryKey: ["setup-accounts"], queryFn: setupApi.accounts });
+  const branchesQ = useQuery({ queryKey: ["setup-branches"], queryFn: setupApi.branches });
+  const groupsQ = useQuery({ queryKey: ["setup-groups"], queryFn: setupApi.groups });
+  const locationsQ = useQuery({ queryKey: ["setup-locations"], queryFn: setupApi.locations });
+  const evaluatorsQ = useQuery({ queryKey: ["evaluators"], queryFn: appointmentsApi.evaluators, enabled: !isClient });
 
-  const evalSummary = useMemo(() => {
-    const rows = (recent.data ?? []).filter((e) => (!campus || e.campus === campus) && (!building || e.building === building));
-    const passed = rows.filter((e) => e.passed).length;
-    return { total: rows.length, passed, failed: rows.length - passed, rows: rows.slice(0, 15) };
-  }, [recent.data, campus, building]);
+  const myEvaluatorIds = useMemo(
+    () => new Set((evaluatorsQ.data ?? []).filter((e) => profile?.id && e.user_id === profile.id).map((e) => e.id)),
+    [evaluatorsQ.data, profile?.id]
+  );
+  const hasCertifierRecord = myEvaluatorIds.size > 0;
+  const hasCalendarAccess = !isClient && (isAdmin || can("calendar") >= 1 || can("schedule") >= 1 || hasCertifierRecord);
 
-  const printDash = () => { void reportsApi.logPrint("dashboard"); window.print(); };
+  // Permission visibility flags (read from DB only, never fallback; Clients never get the 4 calendar cards)
+  const showAnyKpi = KPI_KEYS.some((k) => can(k) >= 1);
+  const showFollowUps = can("dash_followups") >= 1 && (role !== "evaluator" || hasCertifierRecord);
+  const showMyDay = !isClient && hasCalendarAccess && hasCertifierRecord && can("dash_my_day") >= 1;
+  const showWaiting = !isClient && hasCalendarAccess && can("dash_waiting") >= 1;
+  const showReady = !isClient && hasCalendarAccess && can("dash_ready") >= 1;
+  const showEvalResults = can("dash_eval_results") >= 1;
+  const showEvalSchedule = !isClient && hasCalendarAccess && can("dash_schedule") >= 1;
+  const showRecertList = can("dash_recert_list") >= 1;
+  const showLast30 = can("dash_activity") >= 1;
+
+  // Timezone from selected group (or first visible group) for "today" & ranges (Rule 13)
+  const displayTz = useMemo(() => {
+    if (scope.groupIds.length === 1) return groupsQ.data?.find((g) => g.id === scope.groupIds[0])?.timezone;
+    return groupsQ.data?.[0]?.timezone;
+  }, [groupsQ.data, scope.groupIds]);
+  const todayIso = todayInTz(displayTz);
+  const thirtyDaysAgo = addDaysIso(todayIso, -30);
+  const schedRange = useMemo(() => getDateRange(schedView, schedDate), [schedView, schedDate]);
+
+  // Shared queries — fetched ONLY when a visible card needs them
+  const needPeople = showAnyKpi || showFollowUps || showReady || showRecertList || showLast30 || (showEvalSchedule && can("report_due") >= 1);
+  const peopleQ = useQuery({ queryKey: ["dash-people-v2"], queryFn: dashboardApi.people, enabled: needPeople });
+  const alertDaysQ = useQuery({ queryKey: ["dash-alert-days"], queryFn: dashboardApi.alertDays, enabled: showAnyKpi });
+  const followUpQ = useQuery({ queryKey: ["dash-followups"], queryFn: dashboardApi.followUpData, enabled: showFollowUps });
+  const evals30Q = useQuery({
+    queryKey: ["dash-evals-30", thirtyDaysAgo],
+    queryFn: () => dashboardApi.evalLog(thirtyDaysAgo),
+    enabled: (showEvalResults || showLast30) && !showFollowUps, // reuse followUpQ.data.evals when FollowUps already fetched full evals
+  });
+  const openApptsQ = useQuery({
+    queryKey: ["dash-open-appts"],
+    queryFn: dashboardApi.openAppointments,
+    enabled: showWaiting || showReady,
+    refetchOnWindowFocus: true,
+  });
+  const todayApptsQ = useQuery({
+    queryKey: ["dash-today-appts", todayIso],
+    queryFn: () => dashboardApi.todayAppointments(todayIso),
+    enabled: showMyDay,
+    refetchOnWindowFocus: true,
+  });
+  const rangeApptsQ = useQuery({
+    queryKey: ["dash-range-appts", schedRange.start, schedRange.end],
+    queryFn: () => dashboardApi.rangeAppointments(schedRange.start, schedRange.end),
+    enabled: showEvalSchedule,
+    refetchOnWindowFocus: true,
+  });
+
+  const allowedBuildingIds = useMemo(
+    () => resolveScopeBuildingIds(scope, accountsQ.data ?? [], branchesQ.data ?? [], groupsQ.data ?? [], locationsQ.data ?? []),
+    [scope, accountsQ.data, branchesQ.data, groupsQ.data, locationsQ.data]
+  );
+
+  const activePeople = useMemo(
+    () => filterActivePeople(peopleQ.data ?? [], allowedBuildingIds),
+    [peopleQ.data, allowedBuildingIds]
+  );
+
+  const kpis = useMemo(() => computeKpis(activePeople), [activePeople]);
+
+  // Per-account alert_days override if single account chosen, else global app_settings.alert_days
+  const effectiveAlertDays = useMemo(() => {
+    if (scope.accountIds.length === 1) {
+      const acc = accountsQ.data?.find((a) => a.id === scope.accountIds[0]);
+      if (acc?.alert_days) return acc.alert_days;
+    }
+    return alertDaysQ.data ?? 30;
+  }, [scope.accountIds, accountsQ.data, alertDaysQ.data]);
+
+  const accountBreakdown = useMemo(() => {
+    if ((accountsQ.data?.length ?? 0) <= 1 || scope.accountIds.length > 0) return [];
+    return computeAccountBreakdown(activePeople, accountsQ.data ?? [], groupsQ.data ?? [], locationsQ.data ?? []);
+  }, [activePeople, accountsQ.data, groupsQ.data, locationsQ.data, scope.accountIds.length]);
+
+  const evalsSource = showFollowUps ? (followUpQ.data?.evals ?? []) : (evals30Q.data ?? []);
+  const evalsLoading = showFollowUps ? followUpQ.isLoading : evals30Q.isLoading;
+  const evalsError = showFollowUps ? followUpQ.error : evals30Q.error;
+
+  const followUps = useMemo(
+    () => computeFollowUps({
+      activePeople,
+      evals: followUpQ.data?.evals ?? [],
+      scanOwedEmployeeIds: followUpQ.data?.scanOwedEmployeeIds ?? new Set(),
+      windowDays: fuWindow,
+      todayIso,
+      myEvaluatorIds,
+      onlyMyCertifier: role === "evaluator",
+    }),
+    [activePeople, followUpQ.data, fuWindow, todayIso, myEvaluatorIds, role]
+  );
+
+  const myDayAppts = useMemo(() => computeMyDay(todayApptsQ.data ?? [], myEvaluatorIds, todayIso), [todayApptsQ.data, myEvaluatorIds, todayIso]);
+  const waitingItems = useMemo(
+    () => computeWaitingOnMe({ openAppts: openApptsQ.data ?? [], allowedBuildingIds, myEvaluatorIds, userId: profile?.id ?? null, isAdmin, canSchedule }),
+    [openApptsQ.data, allowedBuildingIds, myEvaluatorIds, profile?.id, isAdmin, canSchedule]
+  );
+  const readyPeople = useMemo(() => computeReadyToSchedule(activePeople, openApptsQ.data ?? [], rtsWindow), [activePeople, openApptsQ.data, rtsWindow]);
+  const evalResults = useMemo(() => computeEvaluatorResults(evalsSource, allowedBuildingIds, thirtyDaysAgo), [evalsSource, allowedBuildingIds, thirtyDaysAgo]);
+  const evalSchedule = useMemo(() => computeEvalSchedule(rangeApptsQ.data ?? [], allowedBuildingIds, myEvaluatorIds), [rangeApptsQ.data, allowedBuildingIds, myEvaluatorIds]);
+  const schedRecertCount = useMemo(() => {
+    if (can("report_due") < 1) return null;
+    return activePeople.filter((p) => p.active_lines > 0 && p.expires_on && p.expires_on >= schedRange.start && p.expires_on <= schedRange.end).length;
+  }, [activePeople, schedRange.start, schedRange.end, can]);
+
+  const recertPeople = useMemo(() => computeRecertComingUp(activePeople, recertWindow), [activePeople, recertWindow]);
+  const last30 = useMemo(() => computeLast30Days(evalsSource, activePeople, allowedBuildingIds, thirtyDaysAgo), [evalsSource, activePeople, allowedBuildingIds, thirtyDaysAgo]);
+
+  const showGroup = (groupsQ.data?.length ?? 0) > 1 && scope.groupIds.length !== 1;
+  const reportQuerySuffix = allowedBuildingIds ? `b=${encodeURIComponent([...allowedBuildingIds].join(","))}` : "";
+
+  const filterSummary = [
+    scope.accountIds.length > 0 && `Accounts: ${scope.accountIds.map((id) => accountsQ.data?.find((a) => a.id === id)?.name ?? "").join(", ")}`,
+    scope.branchIds.length > 0 && `Branches: ${scope.branchIds.map((id) => branchesQ.data?.find((b) => b.id === id)?.name ?? "").join(", ")}`,
+    scope.groupIds.length > 0 && `Groups: ${scope.groupIds.map((id) => groupsQ.data?.find((g) => g.id === id)?.name ?? "").join(", ")}`,
+    scope.buildingIds.length > 0 && `Locations: ${scope.buildingIds.map((id) => locationsQ.data?.find((l) => l.id === id)?.code ?? "").join(", ")}`,
+  ].filter(Boolean).join(" · ") || "All locations";
+
+  const handlePrint = () => {
+    void reportsApi.logPrint("Printed dashboard", null, filterSummary);
+    window.print();
+  };
+
+  const handleOpenCalendarForEvaluator = (evaluatorId: string) => {
+    setCalendarSession({
+      view: schedView,
+      date: schedDate,
+      filters: {
+        accountId: scope.accountIds.length === 1 ? scope.accountIds[0]! : "",
+        branchId: scope.branchIds.length === 1 ? scope.branchIds[0]! : "",
+        groupId: scope.groupIds.length === 1 ? scope.groupIds[0]! : "",
+        buildingId: scope.buildingIds.length === 1 ? scope.buildingIds[0]! : "",
+        evaluatorId,
+        status: "all",
+        onlyMe: false,
+      },
+    });
+    nav("/calendar");
+  };
+
+  const reloadApptCards = () => {
+    void qc.invalidateQueries({ queryKey: ["dash-open-appts"] });
+    void qc.invalidateQueries({ queryKey: ["dash-today-appts"] });
+    void qc.invalidateQueries({ queryKey: ["dash-range-appts"] });
+  };
+
+  const smallCardsCount = [showMyDay, showWaiting, showReady, showEvalResults].filter(Boolean).length;
+  const smallGridCols = smallCardsCount >= 4 ? "lg:grid-cols-4" : smallCardsCount === 3 ? "lg:grid-cols-3" : smallCardsCount === 2 ? "lg:grid-cols-2" : "grid-cols-1";
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3 no-print">
-        <div className="min-w-48"><label className="label" htmlFor="d-c">Group / Campus</label>
-          <select id="d-c" className="field" value={campus} onChange={(e) => { setCampus(e.target.value); setBuilding(""); }}>
-            <option value="">All groups</option>{campuses.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select></div>
-        <div className="min-w-44"><label className="label" htmlFor="d-b">Location</label>
-          <select id="d-b" className="field" value={building} onChange={(e) => setBuilding(e.target.value)}>
-            <option value="">All locations</option>{buildings.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select></div>
-        <button type="button" className="btn btn-secondary ml-auto" onClick={printDash}>Print dashboard</button>
+      <div className="no-print space-y-3">
+        <p className="text-sm text-slate-700">
+          Where certifications stand right now for the groups you can see. Recert dates match the expiration printed on each person&apos;s badge.
+        </p>
+        <ScopeFilter
+          accounts={accountsQ.data ?? []}
+          branches={branchesQ.data ?? []}
+          groups={groupsQ.data ?? []}
+          locations={locationsQ.data ?? []}
+          value={scope}
+          onChange={setScope}
+          onPrint={handlePrint}
+        />
       </div>
 
-      {people.error && <p role="alert" className="font-semibold text-red-800">{plainMessage(people.error)}</p>}
-      {people.isLoading && <p role="status">Loading dashboard…</p>}
+      {/* Print header (DASH-80) */}
+      <div className="hidden print:block space-y-1 border-b border-slate-400 pb-2">
+        <h1 className="text-xl font-bold">Dashboard</h1>
+        <p className="text-xs text-slate-700">Filter: {filterSummary} · Printed {new Date().toLocaleString()}</p>
+      </div>
 
-      <section aria-label="Summary tiles" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {tiles.map((t) => {
-          const activeTile = selected === t.key;
-          return (
-            <button key={t.key} type="button" onClick={() => setSelected(activeTile ? null : t.key)}
-              className={`card text-left border-l-4 ${t.tone} transition ${activeTile ? "ring-2 ring-navy-700 bg-slate-50" : "hover:bg-slate-50"}`}>
-              <div className="text-3xl font-bold text-slate-900">{buckets[t.key].length}</div>
-              <div className="font-semibold text-slate-900">{t.label}</div>
-              <div className="text-xs text-slate-600">{t.desc}</div>
-            </button>);
-        })}
-      </section>
+      {/* 2. Tiles */}
+      {showAnyKpi && (
+        peopleQ.isLoading ? (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-24 animate-pulse rounded-xl bg-slate-100" />)}</div>
+        ) : (
+          <KpiTiles
+            kpis={kpis}
+            alertDays={effectiveAlertDays}
+            reportQuerySuffix={reportQuerySuffix}
+            accountBreakdown={accountBreakdown}
+            onPickAccount={(accountId) => setScope({ accountIds: [accountId], branchIds: [], groupIds: [], buildingIds: [] })}
+          />
+        )
+      )}
 
-      {selected && (
-        <section className="card space-y-2" aria-label="Selected tile list">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-bold">{tiles.find((t) => t.key === selected)?.label} ({buckets[selected].length})</h2>
-            <button type="button" className="btn btn-secondary" onClick={() => setSelected(null)}>Close list</button>
+      {/* 3. Follow-ups by certifier */}
+      {showFollowUps && (
+        <FollowUpsCard
+          title={role === "evaluator" ? "My follow-ups" : "Follow-ups by certifier"}
+          rows={followUps.rows}
+          totalOpenPeople={followUps.totalOpenPeople}
+          windowDays={fuWindow}
+          onWindowChange={setFuWindow}
+          defaultOpenEvaluatorId={role === "evaluator" ? (followUps.rows[0]?.evaluatorId ?? null) : null}
+          showGroup={showGroup}
+          isLoading={peopleQ.isLoading || followUpQ.isLoading}
+          error={peopleQ.error ?? followUpQ.error}
+        />
+      )}
+
+      {/* 4. Row of up to four small cards */}
+      {smallCardsCount > 0 && (
+        <div className={`no-print grid gap-4 ${smallGridCols}`}>
+          {showMyDay && (
+            <MyDayCard appts={myDayAppts} todayIso={todayIso} showGroup={showGroup}
+              isLoading={todayApptsQ.isLoading} error={todayApptsQ.error} onOpenAppt={setOpenAppt} />
+          )}
+          {showWaiting && (
+            <WaitingOnMeCard items={waitingItems} todayIso={todayIso} showGroup={showGroup}
+              isLoading={openApptsQ.isLoading} error={openApptsQ.error} onOpenAppt={setOpenAppt} />
+          )}
+          {showReady && (
+            <ReadyToScheduleCard people={readyPeople} windowDays={rtsWindow} onWindowChange={setRtsWindow} showGroup={showGroup}
+              isLoading={peopleQ.isLoading || openApptsQ.isLoading} error={peopleQ.error ?? openApptsQ.error} />
+          )}
+          {showEvalResults && (
+            <EvaluatorResultsCard rows={evalResults.rows} totalEvals={evalResults.totalEvals}
+              isLoading={evalsLoading} error={evalsError} />
+          )}
+        </div>
+      )}
+
+      {/* 5. Eval schedule */}
+      {showEvalSchedule && (
+        <EvalScheduleCard
+          view={schedView}
+          rangeLabel={formatRangeLabel(schedView, schedRange.start, schedRange.end, schedDate)}
+          rows={evalSchedule.rows}
+          totals={evalSchedule.totals}
+          recertDueCount={schedRecertCount}
+          isLoading={rangeApptsQ.isLoading}
+          error={rangeApptsQ.error}
+          onView={setSchedView}
+          onShift={(d) => setSchedDate((prev) => shiftAnchorDate(schedView, prev, d))}
+          onToday={() => setSchedDate(todayIso)}
+          onOpenEvaluator={handleOpenCalendarForEvaluator}
+        />
+      )}
+
+      {/* 6. Recert coming up (2/3) beside Last 30 days (1/3); full width if only one is on */}
+      {(showRecertList || showLast30) && (
+        <div className={`grid gap-4 ${showRecertList && showLast30 ? "lg:grid-cols-3" : "grid-cols-1"}`}>
+          {showRecertList && (
+            <div className={showLast30 ? "lg:col-span-2" : ""}>
+              <div className="hidden print:block text-sm font-bold mb-1">
+                Recert coming up ({WINDOW_LABELS[recertWindow]} · {recertPeople.length} {recertPeople.length === 1 ? "person" : "people"})
+              </div>
+              <RecertComingUpCard
+                people={recertPeople}
+                windowDays={recertWindow}
+                onWindowChange={setRecertWindow}
+                showGroup={showGroup}
+                isLoading={peopleQ.isLoading}
+                error={peopleQ.error}
+              />
+            </div>
+          )}
+          {showLast30 && (
+            <div>
+              <Last30DaysCard
+                total={last30.total}
+                passed={last30.passed}
+                failed={last30.failed}
+                badgesPrinted={last30.badgesPrinted}
+                canActivityReport={can("report_activity") >= 1}
+                isLoading={evalsLoading || peopleQ.isLoading}
+                error={evalsError ?? peopleQ.error}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Shared Appointment Dialog (DASH-55) */}
+      {openAppt && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-label="Appointment details">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto">
+            <EvalDetails
+              appt={openAppt}
+              onClose={() => { setOpenAppt(null); reloadApptCards(); }}
+              onEditAppt={(a) => { setOpenAppt(null); setEditAppt(a); }}
+            />
           </div>
-          {buckets[selected].length === 0 ? <p className="text-sm text-slate-600">No people match this tile.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-              <thead><tr className="border-b border-slate-200"><th className="py-2 pr-3">Person</th><th className="py-2 pr-3">EID</th><th className="py-2 pr-3">Location</th><th className="py-2 pr-3">Status</th><th className="py-2">Expires</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">{buckets[selected].slice(0, 100).map((p) => (
-                <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3"><EidLink employeeId={p.employee_id} eid={p.bullhorn_id} /></td>
-                  <td className="py-2 pr-3">{p.building ?? "—"}</td><td className="py-2 pr-3">{p.cert_status ?? "—"}</td><td className="py-2">{p.expires_on ?? "—"}</td></tr>))}</tbody>
-            </table></div>)}
-        </section>)}
+        </div>
+      )}
 
-      {can("dash_recert_list") >= 1 && (
-        <section className="card space-y-3" aria-label="Recert coming up">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold">Recert coming up ({upcoming.length})</h2>
-            <div className="flex items-center gap-2"><label className="text-sm font-semibold" htmlFor="d-win">Window</label>
-              <select id="d-win" className="field w-36" value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))}>
-                <option value={30}>Next 30 days</option><option value={60}>Next 60 days</option><option value={90}>Next 90 days</option>
-              </select></div>
-          </div>
-          {upcoming.length === 0 ? <p className="text-sm text-slate-600">No certifications expiring in the next {windowDays} days.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-              <thead><tr className="border-b border-slate-200"><th className="py-2 pr-3">Person</th><th className="py-2 pr-3">EID</th><th className="py-2 pr-3">Certified at</th><th className="py-2 pr-3">Expires</th><th className="py-2 pr-3">Days left</th>{can("schedule") >= 1 && <th className="py-2 no-print" />}</tr></thead>
-              <tbody className="divide-y divide-slate-100">{upcoming.slice(0, 50).map((p) => (
-                <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3"><EidLink employeeId={p.employee_id} eid={p.bullhorn_id} /></td>
-                  <td className="py-2 pr-3">{p.bldg_list || p.building || "—"}</td><td className="py-2 pr-3">{p.expires_on}</td>
-                  <td className="py-2 pr-3"><span className={`badge ${(p.days_left ?? 0) <= 0 ? "badge-bad" : "badge-warn"}`}>{p.days_left}d</span></td>
-                  {can("schedule") >= 1 && <td className="py-2 no-print"><Link className="btn btn-secondary" to="/schedule">Schedule</Link></td>}
-                </tr>))}</tbody>
-            </table></div>)}
-        </section>)}
-
-      {can("dash_activity") >= 1 && can("report_activity") >= 1 && (
-        <section className="card space-y-2" aria-label="Last 30 days activity">
-          <h2 className="font-bold">Last 30 days eval activity</h2>
-          <p className="text-sm text-slate-700">{evalSummary.total} evals recorded ({evalSummary.passed} pass, {evalSummary.failed} fail).</p>
-          {evalSummary.rows.length > 0 && (
-            <ul className="divide-y divide-slate-100 text-sm">{evalSummary.rows.map((e) => (
-              <li key={e.eval_id} className="flex flex-wrap items-center gap-x-3 py-1.5">
-                <span className="font-semibold">{e.eval_date}</span><span>{e.first_name} {e.last_name}</span><span>{e.building}</span>
-                <span>{e.equipment_type} · {e.brand}</span>
-                <span className={`badge ${e.passed ? "badge-ok" : "badge-bad"}`}>{e.passed ? "Pass" : "Fail"}</span>
-                <span className="text-slate-600">{e.evaluator}</span>
-              </li>))}</ul>)}
-        </section>)}
+      <ScheduleEvalDialog
+        open={!!editAppt}
+        editAppt={editAppt}
+        onClose={() => { setEditAppt(null); reloadApptCards(); }}
+      />
     </div>
   );
 }

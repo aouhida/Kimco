@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import { useAuth } from "@/auth/AuthProvider";
@@ -31,7 +32,17 @@ export function ReportsPage() {
   ];
   const tabs = allTabs.filter((t) => t.ok);
 
-  const [tab, setTab] = useState<Tab>(tabs[0]?.key ?? "certified");
+  const [params, setParams] = useSearchParams();
+  const initialTab = params.get("tab") as Tab | null;
+  const [tab, setTab] = useState<Tab>(initialTab && tabs.some((t) => t.key === initialTab) ? initialTab : (tabs[0]?.key ?? "certified"));
+  const [subFilter, setSubFilter] = useState<string>(params.get("filter") ?? "");
+  const [bldgFilter, setBldgFilter] = useState<string[]>(() => (params.get("b") ?? "").split(",").filter(Boolean));
+  useEffect(() => {
+    const t = params.get("tab") as Tab | null;
+    if (t && tabs.some((x) => x.key === t)) setTab(t);
+    setSubFilter(params.get("filter") ?? "");
+    setBldgFilter((params.get("b") ?? "").split(",").filter(Boolean));
+  }, [params]);
   const [showDates, setShowDates] = useState(false);
   const [onlyGaps, setOnlyGaps] = useState(true);
   const [from, setFrom] = useState(""); const [to, setTo] = useState("");
@@ -99,10 +110,20 @@ export function ReportsPage() {
     saveBook([{ name: "Driver matrix", aoa: [r0, r1, ...body], merges }], "driver-matrix.xlsx");
   };
 
-  const duePeople = useMemo(() => (people.data ?? []).filter((p) => p.employee_status === "active" && (p.cert_status === "Recert due" || p.expired_lines > 0))
-    .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999)), [people.data]);
-  const gapPeople = useMemo(() => (people.data ?? []).filter((p) => p.employee_status === "active")
-    .filter((p) => !onlyGaps || !p.has_test || !p.has_photo || p.active_lines === 0 || (p.active_lines > 0 && !p.last_printed)), [people.data, onlyGaps]);
+  const bldgSet = useMemo(() => (bldgFilter.length > 0 ? new Set(bldgFilter) : null), [bldgFilter]);
+  const duePeople = useMemo(() => (people.data ?? [])
+    .filter((p) => p.employee_status === "active" && (!bldgSet || (!!p.home_building_id && bldgSet.has(p.home_building_id))))
+    .filter((p) => subFilter === "expired" ? p.expired_lines > 0 : (p.cert_status === "Recert due" || p.expired_lines > 0))
+    .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999)), [people.data, bldgSet, subFilter]);
+  const gapPeople = useMemo(() => (people.data ?? [])
+    .filter((p) => p.employee_status === "active" && (!bldgSet || (!!p.home_building_id && bldgSet.has(p.home_building_id))))
+    .filter((p) => {
+      if (subFilter === "nocert") return p.active_lines === 0;
+      if (subFilter === "test") return !p.has_test;
+      if (subFilter === "photo") return !p.has_photo;
+      if (subFilter === "print") return p.active_lines > 0 && !p.last_printed;
+      return !onlyGaps || !p.has_test || !p.has_photo || p.active_lines === 0 || (p.active_lines > 0 && !p.last_printed);
+    }), [people.data, bldgSet, subFilter, onlyGaps]);
 
   const err = certs.error ?? people.error ?? evals.error;
 
@@ -111,6 +132,7 @@ export function ReportsPage() {
       <div className="flex flex-wrap gap-2" role="tablist">{tabs.map((t) => (
         <button key={t.key} role="tab" aria-selected={tab === t.key} type="button"
           className={`btn ${tab === t.key ? "btn-primary" : "btn-secondary"}`} onClick={() => setTab(t.key)}>{t.label}</button>))}</div>
+      {(subFilter || bldgFilter.length > 0) && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-navy-900"><span className="font-semibold">Filtered from Dashboard{subFilter ? `: ${subFilter}` : ""}{bldgFilter.length > 0 ? ` (${bldgFilter.length} location${bldgFilter.length === 1 ? "" : "s"})` : ""}</span><button type="button" className="underline font-semibold" onClick={() => { setSubFilter(""); setBldgFilter([]); setParams({}); }}>Clear filter</button></div>}
       {err && <p role="alert" className="font-semibold text-red-800">{plainMessage(err)}</p>}
 
       {tab === "certified" && (
