@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { plainMessage } from "@/lib/errors";
 import { appointmentsApi, type Appt } from "@/data/appointments";
 import { recordsApi } from "@/data/records";
 import { evalsApi, equipLabel } from "@/data/evals";
+import { EidLink } from "@/components/employees/EidLink";
 import { STATUS, fmtTime } from "./ApptPanel";
 
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -53,23 +55,32 @@ function RecordEval({ a, onDone }: { a: Appt; onDone: () => void }) {
 }
 
 export function EvalsPage() {
-  const [date, setDate] = useState(today());
-  const [open, setOpen] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [date, setDate] = useState(() => params.get("date") ?? today());
+  const [open, setOpen] = useState<string | null>(() => params.get("appt"));
+  const filterEmployeeId = params.get("employee");
   const list = useQuery({ queryKey: ["appts", date, date], queryFn: () => appointmentsApi.range(date, date) });
-  const rows = (list.data ?? []).filter((a) => ["accepted", "requested", "proposed"].includes(a.status));
+  const rows = (list.data ?? []).filter(
+    (a) => ["accepted", "requested", "proposed"].includes(a.status) && (!filterEmployeeId || a.employee_id === filterEmployeeId)
+  );
   const finished = (list.data ?? []).filter((a) => a.status === "completed");
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="label" htmlFor="ev-d">Day</label><input id="ev-d" type="date" max={today()} className="field" value={date} onChange={(e) => { setDate(e.target.value); setOpen(null); }} /></div>
         <p className="pb-2 text-sm text-slate-700">Record results for evals that are on or before today.</p>
+        {filterEmployeeId && (
+          <button type="button" className="btn btn-secondary ml-auto" onClick={() => setParams({})}>
+            Show all people
+          </button>
+        )}
       </div>
       {list.error && <p role="alert" className="font-semibold text-red-800">{plainMessage(list.error)}</p>}
       {rows.length === 0 && !list.isLoading && <p className="text-slate-700">Nothing waiting for results on this day.</p>}
       <ul className="space-y-3">{rows.map((a) => (
         <li key={a.id} className="card">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-bold">{fmtTime(a.appt_time)}</span><span className="font-semibold">{a.first_name} {a.last_name} ({a.bullhorn_id})</span><span>{a.building}</span>
+            <span className="font-bold">{fmtTime(a.appt_time)}</span><span className="font-semibold">{a.first_name} {a.last_name} (<EidLink employeeId={a.employee_id} eid={a.bullhorn_id} />)</span><span>{a.building}</span>
             <span className={`badge ${STATUS[a.status]![1]}`}>{STATUS[a.status]![0]}</span>
             {a.cert_type && <span className="text-sm text-slate-700">{a.cert_type}</span>}
             <button className="btn btn-primary ml-auto" onClick={() => setOpen(open === a.id ? null : a.id)}>{open === a.id ? "Hide" : "Record results"}</button>

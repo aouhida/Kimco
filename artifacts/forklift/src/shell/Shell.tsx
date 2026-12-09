@@ -15,7 +15,9 @@ export function Shell() {
   const [pw, setPw] = useState(false);
   const loc = useLocation();
   const { secondsLeft, stayIn } = useIdleSignOut(true, () => void signOut({ idle: true }));
-  const current = ROUTES.find((r) => r.path === loc.pathname);
+  const current =
+    ROUTES.find((r) => r.path === loc.pathname) ??
+    (loc.pathname.startsWith("/employees/") ? ROUTES.find((r) => r.path === "/employees") : undefined);
 
   const nav = (
     <nav aria-label="Main" className="space-y-5 p-4">

@@ -222,7 +222,7 @@ export function CalendarPage() {
   const equipName = (id: string) => { const e = equipAll.data?.find((x) => x.config_id === id); return e ? equipLabel(e) : ""; };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <CalendarToolbar
         view={view}
         rangeLabel={rangeLabel}

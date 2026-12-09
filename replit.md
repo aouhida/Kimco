@@ -1,45 +1,38 @@
-# [Project name]
+# Kimco Forklift Certification App
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Standalone multi-account forklift certification, scheduling, badge printing, and compliance tracking application backed by Supabase Auth, Postgres RLS, Realtime, and private Storage.
 
-## Run & Operate
+## Run & Operate (from `artifacts/forklift`)
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm typecheck` — TypeScript check
+- `pnpm test` — Unit tests (`passwordRules`, `calendarLogic`, `photoCropMath` — 22 tests)
+- `pnpm build` — Build Vite frontend (`dist/public`) and Express server (`dist/server.mjs`)
+- `pnpm start` — Run production server (port `PORT`, default 5000)
+- `pnpm job:daily` — Daily maintenance job (overdue scan report + retention purge of removed files; supports `--dry-run`)
+
+Required secrets: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (server only).
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, TanStack Query, SheetJS (`xlsx`)
+- **Server:** Express + TypeScript (`artifacts/forklift/server/`)
+- **Database:** Supabase Postgres with Row Level Security (no ORM), Auth + Admin TOTP MFA, Realtime, private Storage buckets (`employee-photos`, `training-records`, `app-assets`)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/forklift/src/pages/` — Top-level pages (`DashboardPage`, `EmployeesPage`, `AddEmployeePage`, `ImportPage`, `PhotosPage`, `RecordsPage`, `SchedulePage`, `CalendarPage`, `InboxPage`, `EvalsPage`, `OverridesPage`, `BadgesPage`, `ReportsPage`, `ActivityPage`, `AccountsPage`, `ListsPage`, `UsersPage`, `SettingsPage`, `BullhornPage`)
+- `artifacts/forklift/src/components/calendar/` — Eval Calendar (`CalendarToolbar`, `CalendarLegend`, `TimeGrid`, `DayList`, `MonthGrid`, `EvalBlock`, `MiniMonth`, `NeedsAnswerList`, `RecertTag`, shared `EvalDetails`, shared `ScheduleEvalDialog`)
+- `artifacts/forklift/src/components/employees/` — Employee profile & roster (`EmployeeProfile`, `RosterToolbar`, `RosterTable`, `ProfileHeader`, `ProfileActions`, `CertificateModal`, `PhotoCropDialog`, `RemovePhotoDialog`, `printEmployee.ts`, `EidLink`)
+- `artifacts/forklift/src/components/addEmployee/` — Guided Add Employee wizard (`StepBar`, `DetailsStep`, `BullhornLookup`, `PhotoStep`, `TrainingRecordStep`, `DoneStep`)
+- `artifacts/forklift/src/components/shared/` — Shared `PhotoCropper`, `PhotoCapture`, `LocationPicker`
+- `artifacts/forklift/shared/` — Shared pure modules (`passwordRules.ts`, `photoCropMath.ts`)
+- `artifacts/forklift/server/` — Express server (`index.ts`, `security.ts`, `account.ts`, `adminUsers.ts`, `dailyJob.ts`)
+- `database/` — Reviewed manual SQL scripts (`fl_setup.sql`, `R1`–`R3`, `R5`, `role_tests.sql`)
+- `docs/` — Requirements, data model, calendar spec (`07_Eval_Calendar_Spec_and_Prompt.md`), defect list (`06_Known_Defects_and_Fixes.md`), and `OPERATING_GUIDE.md`
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
-
-## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- **Location IDs everywhere:** Compare and key locations strictly by `building_id`, never by display code (`D1`/`D2`).
+- **Simultaneous multi-account assignments:** Clients see actively assigned employees and only their own account's records, badges, and files (`D3`).
+- **Service-role key isolation:** `SUPABASE_SECRET_KEY` is restricted to `server/adminUsers.ts` (Admin MFA user creation), `server/dailyJob.ts` (unattended maintenance), and future Bullhorn sync (`D5`). All browser traffic uses caller JWTs.
+- **Bullhorn on hold:** `src/lib/bullhornLookup.ts` returns `not_connected` and `/setup/bullhorn` shows a holding status until core testing is complete and Bullhorn credentials/metadata are approved.

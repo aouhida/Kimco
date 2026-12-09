@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { plainMessage } from "@/lib/errors";
 import { reportsApi, type PersonStatus } from "@/data/reports";
+import { EidLink } from "@/components/employees/EidLink";
 
 type TileKey = "active" | "current" | "due" | "nocert" | "expired" | "test" | "photo" | "print";
 
@@ -98,7 +99,7 @@ export function DashboardPage() {
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
               <thead><tr className="border-b border-slate-200"><th className="py-2 pr-3">Person</th><th className="py-2 pr-3">EID</th><th className="py-2 pr-3">Location</th><th className="py-2 pr-3">Status</th><th className="py-2">Expires</th></tr></thead>
               <tbody className="divide-y divide-slate-100">{buckets[selected].slice(0, 100).map((p) => (
-                <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3">{p.bullhorn_id}</td>
+                <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3"><EidLink employeeId={p.employee_id} eid={p.bullhorn_id} /></td>
                   <td className="py-2 pr-3">{p.building ?? "—"}</td><td className="py-2 pr-3">{p.cert_status ?? "—"}</td><td className="py-2">{p.expires_on ?? "—"}</td></tr>))}</tbody>
             </table></div>)}
         </section>)}
@@ -116,7 +117,7 @@ export function DashboardPage() {
             <div className="overflow-x-auto"><table className="w-full text-left text-sm">
               <thead><tr className="border-b border-slate-200"><th className="py-2 pr-3">Person</th><th className="py-2 pr-3">EID</th><th className="py-2 pr-3">Certified at</th><th className="py-2 pr-3">Expires</th><th className="py-2 pr-3">Days left</th>{can("schedule") >= 1 && <th className="py-2 no-print" />}</tr></thead>
               <tbody className="divide-y divide-slate-100">{upcoming.slice(0, 50).map((p) => (
-                <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3">{p.bullhorn_id}</td>
+                <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3"><EidLink employeeId={p.employee_id} eid={p.bullhorn_id} /></td>
                   <td className="py-2 pr-3">{p.bldg_list || p.building || "—"}</td><td className="py-2 pr-3">{p.expires_on}</td>
                   <td className="py-2 pr-3"><span className={`badge ${(p.days_left ?? 0) <= 0 ? "badge-bad" : "badge-warn"}`}>{p.days_left}d</span></td>
                   {can("schedule") >= 1 && <td className="py-2 no-print"><Link className="btn btn-secondary" to="/schedule">Schedule</Link></td>}

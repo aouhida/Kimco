@@ -6,6 +6,7 @@ import { plainMessage } from "@/lib/errors";
 import { rosterApi } from "@/data/roster";
 import { setupApi } from "@/data/setup";
 import { recordsApi, type RecordRow } from "@/data/records";
+import { EidLink } from "@/components/employees/EidLink";
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const Err = ({ e }: { e: unknown }) => (e ? <p role="alert" className="mt-2 text-sm font-semibold text-red-800">{plainMessage(e)}</p> : null);
@@ -134,7 +135,7 @@ export function RecordsPage() {
         <tbody>{rows.map((r) => (
           <tr key={r.id} className="border-t border-slate-200">
             <td className="p-3 whitespace-nowrap">{r.record_date}</td>
-            <td className="p-3 font-semibold">{r.first_name} {r.last_name} <span className="font-normal text-slate-600">({r.bullhorn_id})</span></td>
+            <td className="p-3 font-semibold">{r.first_name} {r.last_name} <span className="font-normal text-slate-600">(<EidLink employeeId={r.employee_id} eid={r.bullhorn_id} />)</span></td>
             <td className="p-3">{r.doc_type}<span className="block text-slate-600">{r.cert_type}</span></td>
             <td className="p-3">{r.is_test ? <span className={`badge ${r.passed ? "badge-ok" : "badge-bad"}`}>{r.passed ? "Pass" : "Fail"}{r.score != null ? ` ${r.score}` : ""}</span> : <span className="badge badge-off">On record</span>}</td>
             <td className="p-3">{r.building}<span className="block text-slate-600">{r.client}</span></td>

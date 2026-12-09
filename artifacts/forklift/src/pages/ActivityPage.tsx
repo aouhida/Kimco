@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { plainMessage } from "@/lib/errors";
 import { reportsApi, type ActivityRow } from "@/data/reports";
@@ -14,10 +15,16 @@ function diffKeys(oldRow: Record<string, unknown> | null, newRow: Record<string,
 }
 
 export function ActivityPage() {
+  const [params] = useSearchParams();
   const list = useQuery({ queryKey: ["activity-log"], queryFn: reportsApi.activity });
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => params.get("q") ?? "");
   const [table, setTable] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
+
+  useEffect(() => {
+    const pq = params.get("q");
+    if (pq !== null) setQ(pq);
+  }, [params]);
 
   const tables = useMemo(() => [...new Set((list.data ?? []).map((r) => r.table_name))].sort(), [list.data]);
   const rows = useMemo(() => {

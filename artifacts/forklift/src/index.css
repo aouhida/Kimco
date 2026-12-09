@@ -14,18 +14,20 @@
 html, body, #root { height: 100%; }
 body { @apply bg-slate-50 text-slate-900 antialiased; font-family: var(--font-sans); }
 
-.btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-navy-200 disabled:cursor-not-allowed disabled:opacity-50; }
-.btn-primary { @apply bg-navy-700 text-white hover:bg-navy-800; }
-.btn-secondary { @apply border border-slate-300 bg-white text-slate-800 hover:bg-slate-100; }
-.btn-danger { @apply bg-red-700 text-white hover:bg-red-800; }
-.field { @apply block min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 text-base text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-4 focus:ring-navy-200; }
-.label { @apply mb-1 block text-sm font-semibold text-slate-800; }
-.card { @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm; }
-.badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold; }
-.badge-ok { @apply bg-green-100 text-green-900; }
-.badge-warn { @apply bg-amber-100 text-amber-900; }
-.badge-bad { @apply bg-red-100 text-red-900; }
-.badge-off { @apply bg-slate-200 text-slate-800; }
+@layer components {
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-navy-200 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply bg-navy-700 text-white hover:bg-navy-800; }
+  .btn-secondary { @apply border border-slate-300 bg-white text-slate-800 hover:bg-slate-100; }
+  .btn-danger { @apply bg-red-700 text-white hover:bg-red-800; }
+  .field { @apply block min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 text-base text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-4 focus:ring-navy-200; }
+  .label { @apply mb-1 block text-sm font-semibold text-slate-800; }
+  .card { @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm; }
+  .badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  .badge-ok { @apply bg-green-100 text-green-900; }
+  .badge-warn { @apply bg-amber-100 text-amber-900; }
+  .badge-bad { @apply bg-red-100 text-red-900; }
+  .badge-off { @apply bg-slate-200 text-slate-800; }
+}
 
 /* Badge cards: 4 folded cards per US Letter page at 100% scale (front and back side by side, 6.75in x 2.125in) */
 .badge-fold { display: flex; width: 6.75in; height: 2.125in; border: 1px solid #000; box-sizing: border-box; }

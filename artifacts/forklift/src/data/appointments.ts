@@ -20,6 +20,8 @@ export const appointmentsApi = {
   needsAnswer: async (todayIso: string) => unwrap<Appt[]>("select v_appointments",
     await supabase().from("v_appointments").select(COLS).in("status", ["requested", "proposed"]).gte("appt_date", todayIso).order("appt_date").order("appt_time").limit(150)),
   one: async (id: string) => unwrap<Appt[]>("select v_appointments", await supabase().from("v_appointments").select(COLS).eq("id", id)),
+  forEmployee: async (employeeId: string) => unwrap<Appt[]>("select v_appointments",
+    await supabase().from("v_appointments").select(COLS).eq("employee_id", employeeId).order("appt_date", { ascending: false }).order("appt_time", { ascending: false }).limit(20)),
   byGroup: async (groupId: string) => unwrap<Appt[]>("select v_appointments", await supabase().from("v_appointments").select(COLS).eq("group_id", groupId).order("last_name").order("first_name")),
   evaluators: async () => unwrap<Evaluator[]>("select evaluators", await supabase().from("evaluators").select("id,full_name,campus_id,user_id,active").eq("active", true).order("full_name")),
   evaluatorsFor: (employees: string[]) => rpc<string[]>("evaluators_for_employees", { p_employees: employees }),

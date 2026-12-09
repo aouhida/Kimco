@@ -6,6 +6,7 @@ import { plainMessage } from "@/lib/errors";
 import { reportsApi, type FullCertRow } from "@/data/reports";
 import type { PersonRow } from "@/data/roster";
 import { ScheduleEvalDialog } from "@/components/calendar/ScheduleEvalDialog";
+import { EidLink } from "@/components/employees/EidLink";
 
 type Tab = "certified" | "matrix" | "due" | "gaps" | "activity";
 
@@ -154,7 +155,7 @@ export function ReportsPage() {
           <div className="card overflow-x-auto"><table className="w-full text-left text-sm">
             <thead><tr className="border-b border-slate-200"><th className="py-2 pr-3">Person</th><th className="py-2 pr-3">EID</th><th className="py-2 pr-3">Location</th><th className="py-2 pr-3">Expires</th><th className="py-2 pr-3">Expired lines</th>{can("schedule") >= 1 && <th className="py-2" />}</tr></thead>
             <tbody className="divide-y divide-slate-100">{duePeople.map((p) => (
-              <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3">{p.bullhorn_id}</td>
+              <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3"><EidLink employeeId={p.employee_id} eid={p.bullhorn_id} /></td>
                 <td className="py-2 pr-3">{p.bldg_list ?? p.building ?? "—"}</td><td className="py-2 pr-3">{p.expires_on ?? "—"}{p.days_left != null ? ` (${p.days_left}d)` : ""}</td>
                 <td className="py-2 pr-3">{p.expired_lines}</td>{can("schedule") >= 1 && <td className="py-2"><button type="button" className="btn btn-secondary" onClick={() => setSchedPerson({ employee_id: p.employee_id, bullhorn_id: p.bullhorn_id, first_name: p.first_name, last_name: p.last_name, employee_status: p.employee_status, building: p.building, campus: p.campus, cert_status: p.cert_status, expires_on: p.expires_on, days_left: p.days_left, bldg_list: p.bldg_list, home_building_id: null })}>Schedule</button></td>}</tr>))}</tbody>
           </table></div>
@@ -169,7 +170,7 @@ export function ReportsPage() {
           <div className="card overflow-x-auto"><table className="w-full text-left text-sm">
             <thead><tr className="border-b border-slate-200"><th className="py-2 pr-3">Person</th><th className="py-2 pr-3">EID</th><th className="py-2 pr-3">Test</th><th className="py-2 pr-3">Photo</th><th className="py-2 pr-3">Active certs</th><th className="py-2">Badge</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{gapPeople.map((p) => (
-              <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3">{p.bullhorn_id}</td>
+              <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3"><EidLink employeeId={p.employee_id} eid={p.bullhorn_id} /></td>
                 <td className="py-2 pr-3"><span className={`badge ${p.has_test ? "badge-ok" : "badge-warn"}`}>{p.has_test ? "On file" : "Missing"}</span></td>
                 <td className="py-2 pr-3"><span className={`badge ${p.has_photo ? "badge-ok" : "badge-warn"}`}>{p.has_photo ? "On file" : "Missing"}</span></td>
                 <td className="py-2 pr-3">{p.active_lines}</td>

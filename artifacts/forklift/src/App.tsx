@@ -30,10 +30,12 @@ const PAGES: Record<string, ReactElement> = { "/": <DashboardPage />, "/reports"
 
 function Routed() {
   const visible = useVisibleRoutes();
+  const canEmployees = visible.some((r) => r.path === "/employees");
   return (
     <Routes>
       <Route element={<Shell />}>
         {ROUTES.filter((r) => visible.includes(r)).map((r) => <Route key={r.path} path={r.path} element={PAGES[r.path] ?? <Placeholder />} />)}
+        {canEmployees && <Route path="/employees/:id" element={<EmployeesPage />} />}
         <Route path="*" element={<Navigate to={visible[0]?.path ?? "/"} replace />} />
       </Route>
     </Routes>

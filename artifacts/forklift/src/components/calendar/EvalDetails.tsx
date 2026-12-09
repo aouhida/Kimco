@@ -177,7 +177,7 @@ export function EvalDetails({ appt, conflicts = [], onClose, onSelectAppt, onEdi
         <div>
           <h3 className="text-lg font-bold text-slate-900">{appt.first_name} {appt.last_name}</h3>
           <p className="text-sm text-slate-700">
-            EID <Link className="font-semibold text-navy-800 underline" to={`/employees?eid=${appt.bullhorn_id}`}>{appt.bullhorn_id}</Link>
+            EID <Link className="font-semibold text-navy-800 underline" to={`/employees/${appt.employee_id}`}>{appt.bullhorn_id}</Link>
           </p>
         </div>
         <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
