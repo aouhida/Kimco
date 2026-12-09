@@ -97,14 +97,18 @@ async function authenticateFresh(): Promise<SessionState> {
   const creds = envCreds();
   if (!creds) throw new Error("Bullhorn credentials are not configured.");
 
-  // 1. Discover data center URLs
-  const infoRes = await fetchJson(`https://rest.bullhornstaffing.com/rest-services/loginInfo?username=${encodeURIComponent(creds.username)}`);
-  const info = infoRes.data as { oauthUrl?: string; restUrl?: string } | null;
-  if (!infoRes.ok || !info?.oauthUrl || !info?.restUrl) {
-    throw new Error(`Bullhorn loginInfo failed (${infoRes.status}). Check BULLHORN_USERNAME.`);
+  // 1. Use configured BULLHORN_AUTH_URL / BULLHORN_REST_URL if set (stripping trailing /authorize or /login), else discover via loginInfo
+  let oauthUrl = (process.env.BULLHORN_AUTH_URL?.trim() ?? "").replace(/\/+$/, "").replace(/\/authorize$/i, "");
+  let restLoginUrl = (process.env.BULLHORN_REST_URL?.trim() ?? "").replace(/\/+$/, "").replace(/\/login$/i, "");
+  if (!oauthUrl || !restLoginUrl) {
+    const infoRes = await fetchJson(`https://rest.bullhornstaffing.com/rest-services/loginInfo?username=${encodeURIComponent(creds.username)}`);
+    const info = infoRes.data as { oauthUrl?: string; restUrl?: string } | null;
+    if (!infoRes.ok || !info?.oauthUrl || !info?.restUrl) {
+      throw new Error(`Bullhorn loginInfo failed (${infoRes.status}). Check BULLHORN_USERNAME.`);
+    }
+    oauthUrl = oauthUrl || info.oauthUrl.replace(/\/+$/, "");
+    restLoginUrl = restLoginUrl || info.restUrl.replace(/\/+$/, "");
   }
-  const oauthUrl = info.oauthUrl.replace(/\/+$/, "");
-  const restLoginUrl = info.restUrl.replace(/\/+$/, "");
 
   // 2. Try refresh token first if we already have one
   if (session?.refreshToken) {
@@ -132,8 +136,10 @@ async function authenticateFresh(): Promise<SessionState> {
     password: creds.password,
     action: "Login",
   });
-  const authRes = await fetch(`${oauthUrl}/authorize?${authParams.toString()}`, {
+  const authRes = await fetch(`${oauthUrl}/authorize`, {
     method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: authParams.toString(),
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
   });
@@ -146,7 +152,11 @@ async function authenticateFresh(): Promise<SessionState> {
     if (m) code = decodeURIComponent(m[1]!);
   }
   if (!code) {
-    throw new Error(`Bullhorn OAuth authorize did not return a code (HTTP ${authRes.status}). Check Bullhorn API user credentials and client ID.`);
+    const html = await authRes.text().catch(() => "");
+    const hint = /not allowed from this ip/i.test(html)
+      ? "Bullhorn blocked this server IP address (Login is not allowed from this IP address). Update the API user IP restriction in Bullhorn."
+      : `Bullhorn OAuth authorize did not return a code (HTTP ${authRes.status}). Check Bullhorn API user credentials and client ID.`;
+    throw new Error(hint);
   }
 
   // 4. Exchange authorization code for access + refresh token
