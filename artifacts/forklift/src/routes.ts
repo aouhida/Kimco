@@ -21,7 +21,7 @@ export const ROUTES: RouteDef[] = [
   { path: "/photos", title: "Upload photos", group: "Roster", perm: "photo_upload", blurb: "Add badge photos by Employee ID." },
   { path: "/records", title: "Training records", group: "Certification", perm: "tests", blurb: "Written tests and other required documents." },
   { path: "/schedule", title: "Schedule evals", group: "Certification", perm: "schedule", blurb: "Book a Certifier for one person or a group." },
-  { path: "/calendar", title: "Calendar", group: "Certification", perm: "calendar", blurb: "Day, week and month views of appointments." },
+  { path: "/calendar", title: "Calendar", group: "Certification", perm: "calendar", roles: ["admin", "staff", "evaluator"], blurb: "Day, week and month views of appointments." },
   { path: "/inbox", title: "Inbox", group: "Certification", perm: "calendar", blurb: "Notices and replies about appointments." },
   { path: "/evals", title: "Today's evals", group: "Certification", perm: "evals", blurb: "Record pass or fail for today's appointments." },
   { path: "/overrides", title: "Overrides", group: "Certification", roles: ["admin"], blurb: "Review eval overrides." },

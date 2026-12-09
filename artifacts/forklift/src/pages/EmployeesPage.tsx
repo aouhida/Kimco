@@ -5,6 +5,7 @@ import { plainMessage } from "@/lib/errors";
 import { rosterApi, type PersonRow } from "@/data/roster";
 import { setupApi } from "@/data/setup";
 import { CertsPanel } from "./CertsPanel";
+import { ScheduleEvalDialog } from "@/components/calendar/ScheduleEvalDialog";
 
 const statusBadge = (s: string | null) =>
   s === "Current" ? "badge-ok" : s === "Recert due" ? "badge-warn" : s ? "badge-bad" : "badge-off";
@@ -18,6 +19,7 @@ function Detail({ p, onClose }: { p: PersonRow; onClose: () => void }) {
   const accounts = useQuery({ queryKey: ["setup-accounts"], queryFn: setupApi.accounts });
   const locations = useQuery({ queryKey: ["setup-locations"], queryFn: setupApi.locations });
   const [pick, setPick] = useState("");
+  const [schedOpen, setSchedOpen] = useState(false);
 
   const label = (buildingId: string) => {
     const l = locations.data?.find((x) => x.id === buildingId);
@@ -40,7 +42,8 @@ function Detail({ p, onClose }: { p: PersonRow; onClose: () => void }) {
           <p className="text-sm text-slate-700">Employee ID {p.bullhorn_id}</p>
         </div>
         <span className={`badge ${statusBadge(p.cert_status)}`}>{p.cert_status ?? "No certification"}</span>
-        <button type="button" className="btn btn-secondary ml-auto" onClick={onClose}>Close</button>
+        {can("schedule") >= 1 && role !== "client" && p.employee_status === "active" && <button type="button" className="btn btn-primary ml-auto" onClick={() => setSchedOpen(true)}>Schedule eval</button>}
+        <button type="button" className={`btn btn-secondary ${can("schedule") >= 1 && role !== "client" && p.employee_status === "active" ? "" : "ml-auto"}`} onClick={onClose}>Close</button>
       </div>
       <dl className="grid gap-2 text-sm sm:grid-cols-3">
         <div><dt className="font-semibold">Home location</dt><dd>{p.building ? `${p.building} · ${p.campus ?? ""}` : "Hidden — home is outside your account"}</dd></div>
@@ -84,6 +87,7 @@ function Detail({ p, onClose }: { p: PersonRow; onClose: () => void }) {
         {change.error && <p role="alert" className="mt-2 text-sm font-semibold text-red-800">{plainMessage(change.error)}</p>}
       </div>
       <CertsPanel employee={p.employee_id} />
+      <ScheduleEvalDialog open={schedOpen} initialPerson={p} onClose={() => setSchedOpen(false)} />
     </section>
   );
 }

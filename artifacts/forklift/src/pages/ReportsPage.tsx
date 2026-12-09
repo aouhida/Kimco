@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import { useAuth } from "@/auth/AuthProvider";
 import { plainMessage } from "@/lib/errors";
 import { reportsApi, type FullCertRow } from "@/data/reports";
+import type { PersonRow } from "@/data/roster";
+import { ScheduleEvalDialog } from "@/components/calendar/ScheduleEvalDialog";
 
 type Tab = "certified" | "matrix" | "due" | "gaps" | "activity";
 
@@ -33,6 +34,7 @@ export function ReportsPage() {
   const [showDates, setShowDates] = useState(false);
   const [onlyGaps, setOnlyGaps] = useState(true);
   const [from, setFrom] = useState(""); const [to, setTo] = useState("");
+  const [schedPerson, setSchedPerson] = useState<PersonRow | null>(null);
 
   const certs = useQuery({ queryKey: ["rep-certs"], queryFn: reportsApi.certifications, enabled: tab === "certified" || tab === "matrix" || tab === "due" });
   const people = useQuery({ queryKey: ["dash-people"], queryFn: reportsApi.peopleStatus, enabled: tab === "due" || tab === "gaps" });
@@ -154,7 +156,7 @@ export function ReportsPage() {
             <tbody className="divide-y divide-slate-100">{duePeople.map((p) => (
               <tr key={p.employee_id}><td className="py-2 pr-3 font-medium">{p.first_name} {p.last_name}</td><td className="py-2 pr-3">{p.bullhorn_id}</td>
                 <td className="py-2 pr-3">{p.bldg_list ?? p.building ?? "—"}</td><td className="py-2 pr-3">{p.expires_on ?? "—"}{p.days_left != null ? ` (${p.days_left}d)` : ""}</td>
-                <td className="py-2 pr-3">{p.expired_lines}</td>{can("schedule") >= 1 && <td className="py-2"><Link className="btn btn-secondary" to="/schedule">Schedule</Link></td>}</tr>))}</tbody>
+                <td className="py-2 pr-3">{p.expired_lines}</td>{can("schedule") >= 1 && <td className="py-2"><button type="button" className="btn btn-secondary" onClick={() => setSchedPerson({ employee_id: p.employee_id, bullhorn_id: p.bullhorn_id, first_name: p.first_name, last_name: p.last_name, employee_status: p.employee_status, building: p.building, campus: p.campus, cert_status: p.cert_status, expires_on: p.expires_on, days_left: p.days_left, bldg_list: p.bldg_list, home_building_id: null })}>Schedule</button></td>}</tr>))}</tbody>
           </table></div>
         </div>)}
 
@@ -191,6 +193,7 @@ export function ReportsPage() {
                 <td className="py-2 pr-3">{e.evaluator}</td><td className="py-2 text-slate-700">{e.notes ?? e.correction_reason ?? ""}</td></tr>))}</tbody>
           </table></div>
         </div>)}
+      <ScheduleEvalDialog open={!!schedPerson} initialPerson={schedPerson} onClose={() => setSchedPerson(null)} />
     </div>
   );
 }
