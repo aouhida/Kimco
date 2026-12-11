@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { logError, logInfo } from "./log.js";
+import { runBullhornSync } from "./bullhornSync.js";
 
 /**
  * Daily unattended maintenance job (permitted service-role usage #3 of 3):

@@ -16,6 +16,9 @@ export interface RosterEmployee {
   status: string;
   status_date: string;
   source: string;
+  bullhorn_verified_at?: string | null;
+  needs_review?: boolean;
+  review_reason?: string | null;
 }
 
 export interface WrittenTestStatusRow {
@@ -43,7 +46,7 @@ export interface ImportResult {
   message: string | null;
 }
 
-const ROSTER_COLS = "id,bullhorn_id,first_name,last_name,agency_id,home_building_id,photo_path,status,status_date,source";
+const ROSTER_COLS = "id,bullhorn_id,first_name,last_name,agency_id,home_building_id,photo_path,status,status_date,source,bullhorn_verified_at,needs_review,review_reason";
 const PAGE_SIZE = 1000;
 
 async function fetchAllPages<T>(fetchPage: (from: number, to: number) => Promise<T[]>): Promise<T[]> {

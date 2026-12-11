@@ -448,8 +448,13 @@ export function EmployeeProfile({ employeeId, initialEmployee, onClose, closeLab
         />
       )}
 
-      {/* A11: Bullhorn Contact slot (never shown to Clients) */}
-      {!isClient && <ContactSection canRefresh={canEmpEdit} />}
+      {/* A11: Bullhorn Contact & Refresh (Super Admin only) */}
+      {isAdmin && (
+        <ContactSection
+          employee={employee}
+          onRefreshed={() => void refreshPerson()}
+        />
+      )}
 
       {/* A6 #8: See activity for this person (Admin only) */}
       {isAdmin && (

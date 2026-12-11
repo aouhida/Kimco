@@ -1,6 +1,7 @@
 import { Router, json } from "express";
 import { logError, logInfo } from "./log.js";
 import { bearerToken, clientForCaller, publicConfig } from "./supabase.js";
+import { checkImportBatch, refreshOneEmployee, runBullhornSync } from "./bullhornSync.js";
 
 export interface BullhornCandidateDto {
   eid: number;
@@ -192,7 +193,7 @@ async function getSession(forceRefresh = false): Promise<SessionState> {
 }
 
 /** Strictly read-only GET against Bullhorn REST API, with 1x re-auth on 401 and backoff on 429. */
-async function bullhornGet(pathAndQuery: string): Promise<{ status: number; data: unknown }> {
+export async function bullhornGet(pathAndQuery: string): Promise<{ status: number; data: unknown }> {
   let s = await getSession(false);
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await fetchJson(`${s.restUrl}${pathAndQuery}`, {
@@ -349,5 +350,53 @@ bullhornRouter.get("/search", async (req, res) => {
     lastError = msg;
     logError("bullhorn.search", msg);
     res.json({ status: "error", message: "Bullhorn search could not be reached right now." });
+  }
+});
+
+bullhornRouter.post("/refresh/:employeeId", async (req, res) => {
+  const auth = await requireCaller(req);
+  if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
+  if (auth.role !== "admin") return void res.status(403).json({ error: "Only a Super Admin can refresh from Bullhorn." });
+  const employeeId = String(req.params.employeeId ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(employeeId)) return void res.status(400).json({ error: "Invalid employee ID." });
+  try {
+    const out = await refreshOneEmployee(employeeId);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(out);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not refresh from Bullhorn.";
+    logError("bullhorn.refresh", msg);
+    res.status(502).json({ error: msg });
+  }
+});
+
+bullhornRouter.post("/sync", async (req, res) => {
+  const auth = await requireCaller(req);
+  if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
+  if (auth.role !== "admin") return void res.status(403).json({ error: "Only a Super Admin can run a Bullhorn sync." });
+  try {
+    const out = await runBullhornSync({ triggerType: "manual", triggeredBy: auth.userId });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(out);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Bullhorn sync failed.";
+    logError("bullhorn.sync", msg);
+    res.status(502).json({ error: msg });
+  }
+});
+
+bullhornRouter.post("/check-import", async (req, res) => {
+  const auth = await requireCaller(req);
+  if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
+  if (auth.role !== "admin") return void res.status(403).json({ error: "Only a Super Admin can verify imports against Bullhorn." });
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  try {
+    const out = await checkImportBatch(rows);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(out);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Bullhorn import check failed.";
+    logError("bullhorn.check-import", msg);
+    res.json({ connected: false, issues: [] });
   }
 });
