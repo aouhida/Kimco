@@ -50,4 +50,4 @@ export function makeCan(role: Role, rolePerms: Json | null): (key: string) => Le
   };
 }
 
-export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", staff: "Staff", evaluator: "Certifier", client: "Client" };
+export const ROLE_LABEL: Record<Role, string> = { admin: "Super Admin", staff: "Staff", evaluator: "Certifier", client: "Client" };
