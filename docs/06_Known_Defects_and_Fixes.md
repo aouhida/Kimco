@@ -42,6 +42,20 @@ Every defect and gap found in the current app, with the fix the rebuild must inc
 - **Fix:** Keep the function as is. The server uses the service key in exactly three places: creating a login, the Bullhorn sync, and the daily job. Each endpoint first verifies the caller's own session and role. Every other request uses the caller's own session so the database rules apply. List every service-key use in the README.
 - **Prompt:** 0 (hard rule 2), 2, 9, 10. **Test:** Part 2, Security.
 
+### D15. Training record edit rules are only in the screen
+
+- **Status:** Confirmed in the repo (`fl_setup.sql`, policies on `written_tests`; `38_test_upload_setting.sql`). Added December 14, 2026.
+- **What goes wrong:** The screen shows Edit to Admin only. The database lets any user with `tests` = edit change any field of any record they can see: result, date, type, location. It also does not check that a record's location is one the user can see, or that its documentation type belongs to that location's account.
+- **Fix:** In the database, a non-admin update may only attach a file to a record that is waiting for one. On insert and update, check the location is visible to the caller and the documentation type fits the location's account.
+- **Prompt:** 1 (script R1), 4. **Test:** file 11, Part C, "Database rules".
+
+### D16. Equipment assignments are readable across accounts
+
+- **Status:** Confirmed in the repo (`fl_setup.sql`, policy "building_equipment read"). Added December 14, 2026. Low risk: the rows hold IDs only.
+- **What goes wrong:** Every signed-in user, including a Client, can read which equipment is checked at every location in every account.
+- **Fix:** Limit reads to locations the caller can see. In the read-only combos view, show only locations the user can see.
+- **Prompt:** 1 (script R3), 2. **Test:** file 12, Part C, "Database".
+
 ## Behavior
 
 ### D6. Two activity log events are silently dropped
