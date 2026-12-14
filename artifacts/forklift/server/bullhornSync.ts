@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { bullhornGet, bullhornSecretStatus } from "./bullhorn.js";
+import { bullhornGet, bullhornSecretStatus, extractOnboardingStatus } from "./bullhorn.js";
 import { logError, logInfo } from "./log.js";
 import { publicConfig } from "./supabase.js";
 
@@ -77,7 +77,7 @@ function serviceClient(): SupabaseClient {
 }
 
 function buildFieldsParam(customFields: CustomFieldDef[]): string {
-  const base = ["id", "firstName", "lastName", "email", "phone", "mobile", "status", "dateLastModified"];
+  const base = ["id", "firstName", "lastName", "email", "phone", "mobile", "status", "onboardingStatus", "dateLastModified"];
   for (const f of customFields) {
     if (f.field && /^[a-zA-Z0-9_]+$/.test(f.field) && !base.includes(f.field)) {
       base.push(f.field);
@@ -103,7 +103,7 @@ async function loadSettings(sb: SupabaseClient) {
 }
 
 /** R-345: Refresh one employee from Bullhorn and record under 'Bullhorn sync' audit attribution. */
-export async function refreshOneEmployee(employeeId: string) {
+export async function refreshOneEmployee(employeeId: string, syncNote = "Individual refresh") {
   if (!bullhornSecretStatus().configured) {
     throw new Error("Bullhorn secrets are not configured on the server.");
   }
@@ -128,10 +128,12 @@ export async function refreshOneEmployee(employeeId: string) {
 
   const raw = body.data;
   const statusStr = typeof raw.status === "string" ? raw.status.trim() : null;
+  const onboardingStatus = extractOnboardingStatus(raw);
   const needsReview = isInactiveBullhornStatus(statusStr);
   const reviewReason = needsReview ? `Bullhorn status: ${statusStr}` : null;
   const modMs = typeof raw.dateLastModified === "number" ? raw.dateLastModified : null;
   const custom = extractCustomFields(raw, settings.customFields);
+  if (onboardingStatus) custom.onboardingStatus = onboardingStatus;
 
   const { data: changed, error: applyErr } = await sb.rpc("bullhorn_sync_apply", {
     p_employee_id: emp.id,
@@ -145,7 +147,7 @@ export async function refreshOneEmployee(employeeId: string) {
     p_custom: custom,
     p_needs_review: needsReview,
     p_review_reason: reviewReason,
-    p_sync_note: "Individual refresh",
+    p_sync_note: syncNote,
   });
   if (applyErr) throw new Error(`Could not save Bullhorn refresh: ${applyErr.message}`);
 
@@ -155,6 +157,7 @@ export async function refreshOneEmployee(employeeId: string) {
     firstName: typeof raw.firstName === "string" ? raw.firstName : emp.first_name,
     lastName: typeof raw.lastName === "string" ? raw.lastName : emp.last_name,
     bullhornStatus: statusStr,
+    onboardingStatus,
     needsReview,
     reviewReason,
   };
@@ -259,10 +262,12 @@ export async function runBullhornSync(opts: {
         pulled++;
         try {
           const statusStr = typeof raw.status === "string" ? raw.status.trim() : null;
+          const onboardingStatus = extractOnboardingStatus(raw);
           const needsReview = isInactiveBullhornStatus(statusStr);
           const reviewReason = needsReview ? `Bullhorn status: ${statusStr}` : null;
           const modMs = typeof raw.dateLastModified === "number" ? raw.dateLastModified : null;
           const custom = extractCustomFields(raw, settings.customFields);
+          if (onboardingStatus) custom.onboardingStatus = onboardingStatus;
 
           const { data: changed, error: applyErr } = await sb.rpc("bullhorn_sync_apply", {
             p_employee_id: emp.id,

@@ -9,6 +9,7 @@ export interface BullhornCandidate {
   phone: string | null;
   mobile: string | null;
   bullhorn_status?: string | null;
+  onboarding_status?: string | null;
 }
 
 export type CandidateLookupResult =
@@ -93,6 +94,20 @@ export async function testBullhornConnection(eid?: string): Promise<{ ok: boolea
   });
   const body = (await r.json().catch(() => null)) as { ok: boolean; message?: string; error?: string; candidate?: BullhornCandidate | null } | null;
   return body ?? { ok: false, error: "Could not reach the server." };
+}
+
+export async function populateNewEmployeeFromBullhorn(employeeId: string): Promise<{ found: boolean }> {
+  try {
+    const r = await fetch(`/api/bullhorn/populate-new/${encodeURIComponent(employeeId)}`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+    if (!r.ok) return { found: false };
+    const body = (await r.json().catch(() => null)) as { found?: boolean } | null;
+    return { found: Boolean(body?.found) };
+  } catch {
+    return { found: false };
+  }
 }
 
 export async function refreshEmployeeFromBullhorn(employeeId: string): Promise<{

@@ -11,7 +11,19 @@ export interface BullhornCandidateDto {
   phone: string | null;
   mobile: string | null;
   bullhorn_status?: string | null;
+  onboarding_status?: string | null;
   date_last_modified?: number | null;
+}
+
+export function extractOnboardingStatus(raw: Record<string, unknown>): string | null {
+  const v = raw.onboardingStatus;
+  if (typeof v === "string" && v.trim()) return v.trim();
+  if (v && typeof v === "object") {
+    const obj = v as Record<string, unknown>;
+    const pick = obj.name ?? obj.label ?? obj.status;
+    if (typeof pick === "string" && pick.trim()) return pick.trim();
+  }
+  return null;
 }
 
 const REQUIRED_KEYS = [
@@ -42,6 +54,7 @@ export function mapBullhornCandidate(raw: Record<string, unknown>, stripContacts
     phone: stripContacts ? null : str(raw.phone),
     mobile: stripContacts ? null : str(raw.mobile),
     bullhorn_status: str(raw.status),
+    onboarding_status: stripContacts ? null : extractOnboardingStatus(raw),
     date_last_modified: typeof raw.dateLastModified === "number" ? raw.dateLastModified : null,
   };
 }
@@ -267,7 +280,7 @@ bullhornRouter.post("/test", async (req, res) => {
       if (!isValidBullhornEid(rawTestId)) {
         return void res.status(400).json({ ok: false, error: "Enter a positive numeric Bullhorn EID." });
       }
-      const r = await bullhornGet(`entity/Candidate/${rawTestId}?fields=id,firstName,lastName,email,phone,mobile,status,dateLastModified`);
+      const r = await bullhornGet(`entity/Candidate/${rawTestId}?fields=id,firstName,lastName,email,phone,mobile,status,onboardingStatus,dateLastModified`);
       const body = r.data as { data?: Record<string, unknown> } | null;
       const cand = r.status === 200 && body?.data ? mapBullhornCandidate(body.data, false) : null;
       return void res.json({
@@ -299,7 +312,7 @@ bullhornRouter.get("/candidate/:id", async (req, res) => {
   }
 
   try {
-    const r = await bullhornGet(`entity/Candidate/${eid}?fields=id,firstName,lastName,email,phone,mobile,status,dateLastModified`);
+    const r = await bullhornGet(`entity/Candidate/${eid}?fields=id,firstName,lastName,email,phone,mobile,status,onboardingStatus,dateLastModified`);
     if (r.status === 404) {
       return void res.json({ status: "not_found" });
     }
@@ -336,7 +349,7 @@ bullhornRouter.get("/search", async (req, res) => {
   try {
     const terms = safe.split(/\s+/).filter(Boolean).slice(0, 3);
     const lucene = terms.map((t) => `(firstName:${t}* OR lastName:${t}*)`).join(" AND ");
-    const q = `search/Candidate?query=${encodeURIComponent(lucene)}&fields=id,firstName,lastName,email,phone,mobile,status&count=20`;
+    const q = `search/Candidate?query=${encodeURIComponent(lucene)}&fields=id,firstName,lastName,email,phone,mobile,status,onboardingStatus&count=20`;
     const r = await bullhornGet(q);
     const body = r.data as { data?: Record<string, unknown>[] } | null;
     const stripContacts = auth.role === "client";
@@ -350,6 +363,24 @@ bullhornRouter.get("/search", async (req, res) => {
     lastError = msg;
     logError("bullhorn.search", msg);
     res.json({ status: "error", message: "Bullhorn search could not be reached right now." });
+  }
+});
+
+bullhornRouter.post("/populate-new/:employeeId", async (req, res) => {
+  const auth = await requireCaller(req);
+  if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
+  if (auth.role === "client") return void res.status(403).json({ error: "Not permitted." });
+  if (!bullhornSecretStatus().configured) return void res.json({ found: false, skipped: true });
+  const employeeId = String(req.params.employeeId ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(employeeId)) return void res.status(400).json({ error: "Invalid employee ID." });
+  try {
+    const out = await refreshOneEmployee(employeeId, "Added from Bullhorn");
+    res.setHeader("Cache-Control", "no-store");
+    res.json(out);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not populate Bullhorn details.";
+    logError("bullhorn.populate-new", msg);
+    res.json({ found: false, error: msg });
   }
 });
 

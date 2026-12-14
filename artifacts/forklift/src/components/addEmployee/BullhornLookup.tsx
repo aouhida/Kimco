@@ -82,10 +82,20 @@ export function BullhornLookup({ eid, blockedByDuplicate, isClient, onConfirmCan
           <p className="font-semibold text-emerald-900">
             Populated from Bullhorn: {candidate.first_name} {candidate.last_name}
           </p>
-          {!isClient && (candidate.email || candidate.phone || candidate.mobile) && (
-            <p className="text-xs text-slate-700">
-              {[candidate.email, candidate.phone, candidate.mobile].filter(Boolean).join(" · ")}
-            </p>
+          {!isClient && (
+            <div className="space-y-0.5 text-xs text-slate-700">
+              {(candidate.email || candidate.phone || candidate.mobile) && (
+                <p>{[candidate.email, candidate.phone, candidate.mobile].filter(Boolean).join(" · ")}</p>
+              )}
+              {(candidate.bullhorn_status || candidate.onboarding_status) && (
+                <p>
+                  {[
+                    candidate.bullhorn_status ? `Status: ${candidate.bullhorn_status}` : null,
+                    candidate.onboarding_status ? `Onboarding: ${candidate.onboarding_status}` : null,
+                  ].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}

@@ -83,6 +83,7 @@ export function BullhornPage() {
               <p className="mt-1 text-xs">
                 EID {result.candidate.eid} · {result.candidate.first_name} {result.candidate.last_name}
                 {result.candidate.bullhorn_status ? ` · Status: ${result.candidate.bullhorn_status}` : ""}
+                {result.candidate.onboarding_status ? ` · Onboarding: ${result.candidate.onboarding_status}` : ""}
               </p>
             )}
           </div>

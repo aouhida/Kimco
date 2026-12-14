@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bullhornSecretStatus, isValidBullhornEid, mapBullhornCandidate } from "../server/bullhorn.js";
+import { bullhornSecretStatus, extractOnboardingStatus, isValidBullhornEid, mapBullhornCandidate } from "../server/bullhorn.js";
 
 test("bullhornSecretStatus reports missing secret names without exposing values", () => {
   const empty = bullhornSecretStatus({});
@@ -84,4 +84,15 @@ test("compareImportToBullhorn flags missing EIDs and name mismatches (R-349)", (
   assert.equal(issues.length, 2);
   assert.equal(issues[0]?.kind, "name_mismatch");
   assert.equal(issues[1]?.kind, "not_found");
+});
+
+test("extractOnboardingStatus normalizes string and object values and strips for Clients", () => {
+  assert.equal(extractOnboardingStatus({ onboardingStatus: "Completed" }), "Completed");
+  assert.equal(extractOnboardingStatus({ onboardingStatus: { name: "In Progress" } }), "In Progress");
+  assert.equal(extractOnboardingStatus({ onboardingStatus: null }), null);
+
+  const staff = mapBullhornCandidate({ id: 800004, firstName: "Boba", lastName: "Fett", onboardingStatus: "Completed" }, false);
+  assert.equal(staff?.onboarding_status, "Completed");
+  const client = mapBullhornCandidate({ id: 800004, firstName: "Boba", lastName: "Fett", onboardingStatus: "Completed" }, true);
+  assert.equal(client?.onboarding_status, null);
 });

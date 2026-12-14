@@ -51,6 +51,9 @@ export function ContactSection({ employee, onRefreshed }: Props) {
 
   const c = contactQ.data;
   const verifiedAt = employee.bullhorn_verified_at ?? c?.synced_at ?? null;
+  const onboardingStatus = typeof c?.custom?.onboardingStatus === "string" && c.custom.onboardingStatus.trim()
+    ? c.custom.onboardingStatus.trim()
+    : null;
 
   return (
     <section className="space-y-2 border-b border-slate-200 pb-3" aria-label="Bullhorn contact details">
@@ -111,7 +114,11 @@ export function ContactSection({ employee, onRefreshed }: Props) {
           <dt className="text-slate-500">Bullhorn status</dt>
           <dd className="text-slate-800">{c?.bullhorn_status ?? "—"}</dd>
         </div>
-        <div className="col-span-2">
+        <div>
+          <dt className="text-slate-500">Onboarding status</dt>
+          <dd className="text-slate-800">{onboardingStatus ?? "—"}</dd>
+        </div>
+        <div>
           <dt className="text-slate-500">Verified in Bullhorn</dt>
           <dd className="text-slate-700">{verifiedAt ? new Date(verifiedAt).toLocaleString() : "Not synced yet"}</dd>
         </div>

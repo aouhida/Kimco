@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { plainMessage } from "@/lib/errors";
 import { employeesApi, type RosterEmployee } from "@/data/employees";
+import { populateNewEmployeeFromBullhorn } from "@/lib/bullhornLookup";
 import type { Branch, Division, Group, Location } from "@/data/setup";
 import type { NamedItem } from "@/data/lists";
 import { normalizeName } from "@/employees/employeeHelpers";
@@ -102,6 +103,7 @@ export function DetailsStep({ locations, groups, branches, divisions, agencies, 
   const save = useMutation({
     mutationFn: async (clean: { eid: string; firstName: string; lastName: string; building: string; agency: string | null }) => {
       const newId = await employeesApi.add(clean);
+      const bh = await populateNewEmployeeFromBullhorn(newId);
       const fresh = await employeesApi.one(newId);
       const emp: RosterEmployee = fresh ?? {
         id: newId,
@@ -115,15 +117,18 @@ export function DetailsStep({ locations, groups, branches, divisions, agencies, 
         status_date: new Date().toLocaleDateString("en-CA"),
         source: "manual",
       };
-      return emp;
+      return { emp, verified: bh.found };
     },
-    onSuccess: (emp) => {
+    onSuccess: ({ emp, verified }) => {
       try {
         window.localStorage.setItem(LAST_LOC_KEY, emp.home_building_id);
       } catch {
         // ignore storage errors
       }
-      onSaved(emp, formatLocWithGroup(emp.home_building_id), `${emp.first_name} ${emp.last_name} added`);
+      const msg = verified
+        ? `${emp.first_name} ${emp.last_name} added and verified in Bullhorn`
+        : `${emp.first_name} ${emp.last_name} added`;
+      onSaved(emp, formatLocWithGroup(emp.home_building_id), msg);
     },
   });
 
