@@ -43,7 +43,7 @@ interface Props {
  * and switching people never leaks stale data from an earlier selection (EMP-50, EMP-51).
  */
 export function EmployeeProfile({ employeeId, initialEmployee, onClose, closeLabel }: Props) {
-  const { role, can, profile } = useAuth();
+  const { role, isSuperAdmin, can, profile } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const panelRef = useRef<HTMLElement | null>(null);
@@ -449,7 +449,7 @@ export function EmployeeProfile({ employeeId, initialEmployee, onClose, closeLab
       )}
 
       {/* A11: Bullhorn Contact & Refresh (Super Admin only) */}
-      {isAdmin && (
+      {isSuperAdmin && (
         <ContactSection
           employee={employee}
           onRefreshed={() => void refreshPerson()}

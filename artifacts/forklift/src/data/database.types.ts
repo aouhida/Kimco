@@ -39,6 +39,7 @@ export interface AppUsersRow {
   password_changed_at: string | null;
   client_id: string | null;
   all_customers: boolean;
+  is_super_admin: boolean;
 }
 
 export interface AppointmentMessagesRow {

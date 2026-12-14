@@ -27,6 +27,7 @@ interface AuthContextValue {
   settings: AppSettingsRow | null;
   passwordStatus: PasswordStatus | null;
   role: Role | null;
+  isSuperAdmin: boolean;
   can: (key: string) => Level;
   signIn: (email: string, password: string) => Promise<string | null>;
   signOut: (opts?: { idle?: boolean; notice?: string }) => Promise<void>;
@@ -203,8 +204,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [bootstrap]);
 
   const role = (profile?.role as Role | undefined) ?? null;
+  const isSuperAdmin = Boolean(role === "admin" && profile?.is_super_admin);
   const can = useMemo(() => (role ? makeCan(role, settings?.role_perms ?? null) : () => 0 as Level), [role, settings]);
 
-  const value: AuthContextValue = { state, notice, profile, settings, passwordStatus, role, can, signIn, signOut, refresh, afterSecondStep };
+  const value: AuthContextValue = { state, notice, profile, settings, passwordStatus, role, isSuperAdmin, can, signIn, signOut, refresh, afterSecondStep };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

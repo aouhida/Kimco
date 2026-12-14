@@ -10,6 +10,8 @@ export interface RouteDef {
   perm?: string;
   /** Only these roles can open it (checked on top of perm). */
   roles?: Role[];
+  /** Restricted strictly to Super Admins (is_super_admin = true). */
+  superAdminOnly?: boolean;
   blurb: string;
 }
 
@@ -32,7 +34,7 @@ export const ROUTES: RouteDef[] = [
   { path: "/setup/lists", title: "Lists", group: "Setup", roles: ["admin"], blurb: "Equipment, brands, agencies, Certifiers and more." },
   { path: "/setup/users", title: "Users and access", group: "Setup", roles: ["admin"], blurb: "Logins, roles and which accounts each person can see." },
   { path: "/setup/settings", title: "Settings", group: "Setup", roles: ["admin"], blurb: "Defaults, password rules and the permissions grid." },
-  { path: "/setup/bullhorn", title: "Bullhorn connection", group: "Setup", roles: ["admin"], blurb: "Status, last run and errors for the read-only link." },
+  { path: "/setup/bullhorn", title: "Bullhorn connection", group: "Setup", roles: ["admin"], superAdminOnly: true, blurb: "Connection test and read-only sync for Super Admins." },
 ];
 
 export const GROUP_ORDER: NavGroup[] = ["Overview", "Roster", "Certification", "Setup", "Program"];

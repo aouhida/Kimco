@@ -29,8 +29,7 @@ async function readRows(file: File): Promise<Record<string, string>[]> {
 const BADGE: Record<string, string> = { error: "badge-bad", skip: "badge-off", new: "badge-ok", transfer: "badge-warn", update: "badge-warn" };
 
 export function ImportPage() {
-  const { role } = useAuth();
-  const isAdmin = role === "admin";
+  const { isSuperAdmin } = useAuth();
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ["setup-accounts"], queryFn: setupApi.accounts });
   const [client, setClient] = useState("");
@@ -53,7 +52,7 @@ export function ImportPage() {
         return;
       }
       // R-349 (Super Admin only): read-only Bullhorn verification on preview
-      if (isAdmin && rows) {
+      if (isSuperAdmin && rows) {
         setBhChecking(true);
         setBhChecked(false);
         try {
@@ -106,7 +105,7 @@ export function ImportPage() {
         <button className="btn btn-primary" disabled={run.isPending || bhChecking || !preview || committed || errors > 0} onClick={() => run.mutate(true)}>Import</button></div>}
       {run.error && <p role="alert" className="font-semibold text-red-800">{plainMessage(run.error)}</p>}
       {bhChecking && <p role="status" className="text-sm text-slate-600">Checking EIDs against Bullhorn (read-only)…</p>}
-      {isAdmin && bhChecked && !committed && (
+      {isSuperAdmin && bhChecked && !committed && (
         <div role="status" className={`rounded-lg border px-3 py-2 text-sm ${bhIssues.size > 0 ? "border-amber-300 bg-amber-50 text-amber-950" : "border-emerald-300 bg-emerald-50 text-emerald-950"}`}>
           {bhIssues.size > 0
             ? `Bullhorn check flagged ${bhIssues.size} row${bhIssues.size === 1 ? "" : "s"} (unmatched EID or name difference). Review the notes below before importing.`

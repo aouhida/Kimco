@@ -6,7 +6,21 @@ import { ROLE_LABEL, type Role } from "@/auth/permissions";
 import { setupApi } from "@/data/setup";
 import { usersApi, type AccessRow, type UserRow } from "@/data/users";
 
-const ROLES: Role[] = ["admin", "staff", "evaluator", "client"];
+type UiRole = "super_admin" | Role;
+
+const UI_ROLE_LABEL: Record<UiRole, string> = {
+  super_admin: "Super Admin",
+  admin: ROLE_LABEL.admin,
+  staff: ROLE_LABEL.staff,
+  evaluator: ROLE_LABEL.evaluator,
+  client: ROLE_LABEL.client,
+};
+
+function uiRoleOf(u: Partial<UserRow>): UiRole {
+  if (u.role === "admin" && u.is_super_admin) return "super_admin";
+  return ((u.role as Role) ?? "staff");
+}
+
 /** Levels this screen edits. Other levels (branch, division, location) are kept exactly as they are. */
 const EDITED = new Set(["customer", "campus"]);
 
@@ -18,11 +32,12 @@ interface EditorProps {
   u: Partial<UserRow> & { email?: string };
   access: AccessRow[];
   isNew: boolean;
+  callerIsSuperAdmin: boolean;
   onTempPassword: (info: { email: string; password: string; heading: string }) => void;
   onDone: () => void;
 }
 
-function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
+function Editor({ u, access, isNew, callerIsSuperAdmin, onTempPassword, onDone }: EditorProps) {
   const { profile } = useAuth();
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ["setup-accounts"], queryFn: setupApi.accounts });
@@ -30,7 +45,7 @@ function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
 
   const [email, setEmail] = useState(u.email ?? "");
   const [name, setName] = useState(u.full_name ?? "");
-  const [role, setRole] = useState<Role>((u.role as Role) ?? "staff");
+  const [uiRole, setUiRole] = useState<UiRole>(isNew ? "staff" : uiRoleOf(u));
   const [active, setActive] = useState(u.active ?? true);
   const [all, setAll] = useState(u.all_customers ?? false);
   const [clientId, setClientId] = useState(u.client_id ?? "");
@@ -39,9 +54,15 @@ function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const kept = access.filter((a) => !EDITED.has(a.level));
 
-  const isClient = role === "client";
-  const isSuperAdmin = role === "admin";
+  const dbRole: Role = uiRole === "super_admin" ? "admin" : uiRole;
+  const targetIsSuperAdmin = uiRole === "super_admin";
+  const isAnyAdmin = dbRole === "admin";
+  const isClient = dbRole === "client";
   const self = !isNew && profile?.id === u.id;
+
+  const selectableRoles: UiRole[] = callerIsSuperAdmin
+    ? ["super_admin", "admin", "staff", "evaluator", "client"]
+    : ["admin", "staff", "evaluator", "client"];
 
   const toggle = (s: Set<string>, set: (n: Set<string>) => void, id: string) => {
     const n = new Set(s);
@@ -60,11 +81,12 @@ function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
       await usersApi.save({
         email: cleanEmail,
         fullName: name.trim(),
-        role,
+        role: dbRole,
         active,
-        all: isSuperAdmin ? true : all && !isClient,
+        all: isAnyAdmin ? true : all && !isClient,
         clientId: isClient ? clientId : null,
-        access: isSuperAdmin
+        isSuperAdmin: callerIsSuperAdmin ? targetIsSuperAdmin : false,
+        access: isAnyAdmin
           ? []
           : [
               ...kept.map((a) => ({ level: a.level, id: a.target_id })),
@@ -124,8 +146,8 @@ function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
         </div>
         <div>
           <label className="label" htmlFor="u-role">Role</label>
-          <select id="u-role" className="field" value={role} onChange={(e) => setRole(e.target.value as Role)} disabled={self}>
-            {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+          <select id="u-role" className="field" value={uiRole} onChange={(e) => setUiRole(e.target.value as UiRole)} disabled={self}>
+            {selectableRoles.map((r) => <option key={r} value={r}>{UI_ROLE_LABEL[r]}</option>)}
           </select>
         </div>
         <div className="flex items-end">
@@ -136,9 +158,13 @@ function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
         </div>
       </div>
 
-      {isSuperAdmin ? (
+      {isAnyAdmin ? (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-          <strong>Super Admin</strong> sees every account, manages users &amp; setup, has access to read-only Bullhorn tools, and must enroll two-step sign-in (MFA).
+          {targetIsSuperAdmin ? (
+            <><strong>Super Admin</strong> has full access to every account, can manage Super Admin accounts and read-only Bullhorn tools, and requires two-step sign-in (MFA).</>
+          ) : (
+            <><strong>Admin</strong> has full operational access across every account and requires two-step sign-in (MFA), but cannot create, edit, deactivate, or reset Super Admin accounts.</>
+          )}
         </p>
       ) : isClient ? (
         <div className="space-y-3">
@@ -245,6 +271,7 @@ function Editor({ u, access, isNew, onTempPassword, onDone }: EditorProps) {
 }
 
 export function UsersPage() {
+  const { isSuperAdmin } = useAuth();
   const users = useQuery({ queryKey: ["users"], queryFn: usersApi.users });
   const access = useQuery({ queryKey: ["user-access"], queryFn: usersApi.access });
   const accounts = useQuery({ queryKey: ["setup-accounts"], queryFn: setupApi.accounts });
@@ -282,7 +309,7 @@ export function UsersPage() {
     return (users.data ?? []).filter((u) => {
       if (statusFilter === "active" && !u.active) return false;
       if (statusFilter === "off" && u.active) return false;
-      if (roleFilter !== "all" && u.role !== roleFilter) return false;
+      if (roleFilter !== "all" && uiRoleOf(u) !== roleFilter) return false;
       if (q && !u.full_name.toLowerCase().includes(q) && !u.email.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -302,7 +329,7 @@ export function UsersPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-sm text-slate-700">
-          Each login has one role. Super Admins see every account and require two-step sign-in. Staff and Certifiers see the accounts you tick. A Client login sees one account only. Turn a login off instead of deleting it.
+          Each login has one role. Super Admins and Admins see every account and require two-step sign-in; only Super Admins can manage Super Admin accounts. Staff and Certifiers see the accounts you tick. A Client login sees one account only. Turn a login off instead of deleting it.
         </p>
         {!editing && (
           <button type="button" className="btn btn-primary" onClick={() => setEditing({ u: {}, isNew: true })}>
@@ -334,6 +361,7 @@ export function UsersPage() {
           u={editing.u}
           access={editing.isNew ? [] : acc.filter((a) => a.user_id === editing.u.id)}
           isNew={editing.isNew}
+          callerIsSuperAdmin={isSuperAdmin}
           onTempPassword={(info) => { setCopied(false); setTempPw(info); }}
           onDone={() => setEditing(null)}
         />
@@ -349,7 +377,9 @@ export function UsersPage() {
           <label className="label text-xs" htmlFor="u-role-f">Role</label>
           <select id="u-role-f" className="field h-9 min-h-9 text-sm" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
             <option value="all">All roles</option>
-            {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+            {(["super_admin", "admin", "staff", "evaluator", "client"] as UiRole[]).map((r) => (
+              <option key={r} value={r}>{UI_ROLE_LABEL[r]}</option>
+            ))}
           </select>
         </div>
         <div>
@@ -378,23 +408,39 @@ export function UsersPage() {
           <tbody>
             {filtered.length === 0 ? (
               <tr><td colSpan={6} className="p-4 text-center text-slate-500">No logins match this filter.</td></tr>
-            ) : filtered.map((u) => (
-              <tr key={u.id} className="border-t border-slate-200">
-                <td className="p-3 font-semibold">{u.full_name}</td>
-                <td className="p-3">{u.email}</td>
-                <td className="p-3">{ROLE_LABEL[u.role as Role] ?? u.role}</td>
-                <td className="p-3 text-slate-700">{accessSummary(u)}</td>
-                <td className="p-3">
-                  <span className={`badge ${u.active ? "badge-ok" : "badge-bad"}`}>{u.active ? "On" : "Off"}</span>
-                  {u.must_change_password && <span className="badge badge-warn ml-1">New password due</span>}
-                </td>
-                <td className="p-3 text-right">
-                  <button type="button" className="btn btn-secondary h-8 min-h-8 px-3 text-xs" onClick={() => setEditing({ u, isNew: false })} aria-label={`Edit ${u.full_name}`}>
-                    Edit
-                  </button>
-                </td>
-              </tr>
-            ))}
+            ) : filtered.map((u) => {
+              const roleKey = uiRoleOf(u);
+              const lockedForRegularAdmin = u.is_super_admin && !isSuperAdmin;
+              return (
+                <tr key={u.id} className="border-t border-slate-200">
+                  <td className="p-3 font-semibold">{u.full_name}</td>
+                  <td className="p-3">{u.email}</td>
+                  <td className="p-3">
+                    {roleKey === "super_admin" ? (
+                      <span className="badge bg-navy-100 text-navy-900 font-semibold">Super Admin</span>
+                    ) : (
+                      UI_ROLE_LABEL[roleKey]
+                    )}
+                  </td>
+                  <td className="p-3 text-slate-700">{accessSummary(u)}</td>
+                  <td className="p-3">
+                    <span className={`badge ${u.active ? "badge-ok" : "badge-bad"}`}>{u.active ? "On" : "Off"}</span>
+                    {u.must_change_password && <span className="badge badge-warn ml-1">New password due</span>}
+                  </td>
+                  <td className="p-3 text-right">
+                    {lockedForRegularAdmin ? (
+                      <span className="text-xs font-medium text-slate-400" title="Only a Super Admin can modify a Super Admin account">
+                        Protected
+                      </span>
+                    ) : (
+                      <button type="button" className="btn btn-secondary h-8 min-h-8 px-3 text-xs" onClick={() => setEditing({ u, isNew: false })} aria-label={`Edit ${u.full_name}`}>
+                        Edit
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

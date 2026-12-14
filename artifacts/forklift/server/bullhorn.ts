@@ -225,9 +225,9 @@ async function requireCaller(req: { headers: { authorization?: string } }) {
   const caller = clientForCaller(cfg, token);
   const { data: u, error: uErr } = await caller.auth.getUser(token);
   if (uErr || !u.user) return { error: { status: 401, message: "Your sign-in has expired. Sign in again." } };
-  const { data: me, error: meErr } = await caller.from("app_users").select("role,active").eq("id", u.user.id).maybeSingle();
+  const { data: me, error: meErr } = await caller.from("app_users").select("role,active,is_super_admin").eq("id", u.user.id).maybeSingle();
   if (meErr || !me || !me.active) return { error: { status: 403, message: "Your account is not active." } };
-  return { userId: u.user.id, role: me.role as string };
+  return { userId: u.user.id, role: me.role as string, isSuperAdmin: Boolean(me.role === "admin" && me.is_super_admin) };
 }
 
 export const bullhornRouter = Router();
@@ -240,17 +240,17 @@ bullhornRouter.get("/status", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json({
     configured: status.configured,
-    missingKeys: auth.role === "admin" ? status.missingKeys : [],
+    missingKeys: auth.isSuperAdmin ? status.missingKeys : [],
     sessionActive: !!session,
     lastCheckedAt,
-    lastError: auth.role === "admin" ? lastError : null,
+    lastError: auth.isSuperAdmin ? lastError : null,
   });
 });
 
 bullhornRouter.post("/test", async (req, res) => {
   const auth = await requireCaller(req);
   if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
-  if (auth.role !== "admin") return void res.status(403).json({ error: "Only an Admin can test the Bullhorn connection." });
+  if (!auth.isSuperAdmin) return void res.status(403).json({ error: "Only a Super Admin can test the Bullhorn connection." });
 
   const status = bullhornSecretStatus();
   if (!status.configured) {
@@ -356,7 +356,7 @@ bullhornRouter.get("/search", async (req, res) => {
 bullhornRouter.post("/refresh/:employeeId", async (req, res) => {
   const auth = await requireCaller(req);
   if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
-  if (auth.role !== "admin") return void res.status(403).json({ error: "Only a Super Admin can refresh from Bullhorn." });
+  if (!auth.isSuperAdmin) return void res.status(403).json({ error: "Only a Super Admin can refresh from Bullhorn." });
   const employeeId = String(req.params.employeeId ?? "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(employeeId)) return void res.status(400).json({ error: "Invalid employee ID." });
   try {
@@ -373,7 +373,7 @@ bullhornRouter.post("/refresh/:employeeId", async (req, res) => {
 bullhornRouter.post("/sync", async (req, res) => {
   const auth = await requireCaller(req);
   if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
-  if (auth.role !== "admin") return void res.status(403).json({ error: "Only a Super Admin can run a Bullhorn sync." });
+  if (!auth.isSuperAdmin) return void res.status(403).json({ error: "Only a Super Admin can run a Bullhorn sync." });
   try {
     const out = await runBullhornSync({ triggerType: "manual", triggeredBy: auth.userId });
     res.setHeader("Cache-Control", "no-store");
@@ -388,7 +388,7 @@ bullhornRouter.post("/sync", async (req, res) => {
 bullhornRouter.post("/check-import", async (req, res) => {
   const auth = await requireCaller(req);
   if ("error" in auth && auth.error) return void res.status(auth.error.status).json({ error: auth.error.message });
-  if (auth.role !== "admin") return void res.status(403).json({ error: "Only a Super Admin can verify imports against Bullhorn." });
+  if (!auth.isSuperAdmin) return void res.status(403).json({ error: "Only a Super Admin can verify imports against Bullhorn." });
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
   try {
     const out = await checkImportBatch(rows);

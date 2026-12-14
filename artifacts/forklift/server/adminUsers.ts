@@ -24,7 +24,7 @@ function aalOf(token: string): string | null {
   try { return (JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as { aal?: string }).aal ?? null; } catch { return null; }
 }
 
-type AdminAuthOk = { userId: string; admin: SupabaseClient };
+type AdminAuthOk = { userId: string; isSuperAdmin: boolean; admin: SupabaseClient };
 type AdminAuthResult = AdminAuthOk | { error: { status: number; message: string } };
 
 async function requireAdminAal2(req: { headers: { authorization?: string } }): Promise<AdminAuthResult> {
@@ -39,13 +39,13 @@ async function requireAdminAal2(req: { headers: { authorization?: string } }): P
   const caller = clientForCaller(cfg, token);
   const { data: u, error: uErr } = await caller.auth.getUser(token);
   if (uErr || !u.user) return { error: { status: 401, message: "Your sign-in has expired. Sign in again." } };
-  const { data: me, error: meErr } = await caller.from("app_users").select("role,active").eq("id", u.user.id).maybeSingle();
+  const { data: me, error: meErr } = await caller.from("app_users").select("role,active,is_super_admin").eq("id", u.user.id).maybeSingle();
   if (meErr) throw new Error(`caller read: ${meErr.message}`);
-  if (!me || me.role !== "admin" || !me.active) return { error: { status: 403, message: "Only a Super Admin can manage logins." } };
+  if (!me || me.role !== "admin" || !me.active) return { error: { status: 403, message: "Only an Admin can manage logins." } };
   if (aalOf(token) !== "aal2") return { error: { status: 403, message: "Finish the two-step check first." } };
 
   const admin = createClient(cfg.url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  return { userId: u.user.id, admin };
+  return { userId: u.user.id, isSuperAdmin: Boolean(me.is_super_admin), admin };
 }
 
 /**
@@ -116,10 +116,13 @@ adminUsersRouter.post("/:id/reset-password", async (req, res) => {
 
     const { data: target, error: tErr } = await auth.admin
       .from("app_users")
-      .select("id,email")
+      .select("id,email,is_super_admin")
       .eq("id", targetId)
       .maybeSingle();
     if (tErr || !target) return void res.status(404).json({ error: "User not found." });
+    if (target.is_super_admin && !auth.isSuperAdmin) {
+      return void res.status(403).json({ error: "Only a Super Admin can reset a Super Admin account." });
+    }
 
     const password = tempPassword();
     const { error: updErr } = await auth.admin.auth.admin.updateUserById(targetId, { password, email_confirm: true });
@@ -148,6 +151,15 @@ adminUsersRouter.post("/:id/reset-mfa", async (req, res) => {
     if ("error" in auth) return void res.status(auth.error.status).json({ error: auth.error.message });
     if (targetId === auth.userId) {
       return void res.status(400).json({ error: "You cannot reset your own two-step sign-in." });
+    }
+    const { data: target, error: tErr } = await auth.admin
+      .from("app_users")
+      .select("id,is_super_admin")
+      .eq("id", targetId)
+      .maybeSingle();
+    if (tErr || !target) return void res.status(404).json({ error: "User not found." });
+    if (target.is_super_admin && !auth.isSuperAdmin) {
+      return void res.status(403).json({ error: "Only a Super Admin can reset two-step sign-in for a Super Admin." });
     }
 
     const { data: list, error: lErr } = await auth.admin.auth.admin.mfa.listFactors({ userId: targetId });

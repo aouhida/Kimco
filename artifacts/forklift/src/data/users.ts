@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { unwrap } from "@/lib/errors";
 import { adminApi } from "./admin";
 
-export interface UserRow { id: string; full_name: string; email: string; role: string; active: boolean; client_id: string | null; all_customers: boolean; must_change_password: boolean }
+export interface UserRow { id: string; full_name: string; email: string; role: string; active: boolean; client_id: string | null; all_customers: boolean; must_change_password: boolean; is_super_admin: boolean }
 export interface AccessRow { user_id: string; level: string; target_id: string }
 
 async function authToken(): Promise<string> {
@@ -14,7 +14,7 @@ async function authToken(): Promise<string> {
 
 export const usersApi = {
   users: async () => unwrap<UserRow[]>("select app_users", await supabase().from("app_users")
-    .select("id,full_name,email,role,active,client_id,all_customers,must_change_password").order("full_name")),
+    .select("id,full_name,email,role,active,client_id,all_customers,must_change_password,is_super_admin").order("full_name")),
   access: async () => unwrap<AccessRow[]>("select user_access", await supabase().from("user_access").select("user_id,level,target_id")),
   save: adminApi.saveUserAccess,
 
