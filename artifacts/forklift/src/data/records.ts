@@ -61,8 +61,6 @@ export interface DocTypeLookup {
   code: string | null;
   client_id: string | null;
   is_test: boolean;
-  gates_eval: boolean;
-  gates_schedule: boolean;
   sort_order: number;
   active: boolean;
 }
@@ -248,7 +246,7 @@ export const recordsApi = {
       "select doc_types",
       await supabase()
         .from("doc_types")
-        .select("id,name,code,client_id,is_test,gates_eval,gates_schedule,sort_order,active")
+        .select("id,name,code,client_id,is_test,sort_order,active")
         .order("sort_order")
         .order("name"),
     ),

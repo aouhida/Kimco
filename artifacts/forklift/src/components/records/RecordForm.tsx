@@ -7,6 +7,7 @@ import type { BuildingEquipRow, EquipConfig } from "@/data/lists";
 import type { Account, Group, Location } from "@/data/setup";
 import type { RosterEmployee } from "@/data/employees";
 import { applicableDocTypes, formatDocTypeLabel } from "@/records/recordsLogic";
+import type { DocRuleRow } from "@/setup/docRulesLogic";
 import { formatComboName, sortCombos, type ComboLookups } from "@/equipment/equipmentLogic";
 import { FileCapture } from "./FileCapture";
 
@@ -16,6 +17,7 @@ interface Props {
   /** When true, only attaches a file to a pending-scan or removed-file record (non-admin D15 path). */
   fileOnly?: boolean;
   docTypes: DocTypeLookup[];
+  docRules: DocRuleRow[];
   certTypes: Lookup[];
   locations: Location[];
   groups: Group[];
@@ -34,6 +36,7 @@ export function RecordForm({
   editing = null,
   fileOnly = false,
   docTypes,
+  docRules,
   certTypes,
   locations,
   groups,
@@ -115,10 +118,10 @@ export function RecordForm({
       .map((g) => ({ ...g, locs: g.locs.sort((a, b) => a.code.localeCompare(b.code)) }));
   }, [locations, editing?.building_id, groupById]);
 
-  // Applicable documentation types for chosen location's account (TR-20, TR-29)
+  // Applicable documentation types for chosen location via unified docRule (TR-20, TR-29, SET-31)
   const visibleDocTypes = useMemo(
-    () => applicableDocTypes(docTypes, chosenAccount?.id ?? null, editing?.doc_type_id ?? null),
-    [docTypes, chosenAccount?.id, editing?.doc_type_id],
+    () => applicableDocTypes(docTypes, buildingId || null, chosenAccount?.id ?? null, docRules, editing?.doc_type_id ?? null),
+    [docTypes, buildingId, chosenAccount?.id, docRules, editing?.doc_type_id],
   );
 
   // If location changes and current docTypeId is no longer applicable (in add mode), clear it (TR-20)

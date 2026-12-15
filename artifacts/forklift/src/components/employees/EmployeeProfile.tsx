@@ -96,7 +96,7 @@ export function EmployeeProfile({ employeeId, initialEmployee, onClose, closeLab
   const locationsQ = useQuery({ queryKey: ["setup-locations"], queryFn: setupApi.locations });
   const agenciesQ = useQuery({ queryKey: ["agencies"], queryFn: listsApi.agencies.list });
   const docTypesQ = useQuery({ queryKey: ["doc-types-all"], queryFn: listsApi.docTypes, enabled: canTestsView });
-  const gateRulesQ = useQuery({ queryKey: ["gate-rules"], queryFn: listsApi.gateRules, enabled: canTestsView });
+  const docRulesQ = useQuery({ queryKey: ["doc-rules"], queryFn: listsApi.docRules, enabled: canTestsView });
   const certTypesQ = useQuery({ queryKey: ["cert-types-full"], queryFn: appointmentsApi.certTypes });
   const evaluatorsQ = useQuery({ queryKey: ["evaluators"], queryFn: appointmentsApi.evaluators, enabled: !isClient });
   const settingsQ = useQuery({ queryKey: ["app-settings"], queryFn: listsApi.settings });
@@ -372,7 +372,7 @@ export function EmployeeProfile({ employeeId, initialEmployee, onClose, closeLab
           isLoading={recordsQ.isLoading}
           error={recordsQ.error}
           docTypes={docTypesQ.data ?? []}
-          gateRules={gateRulesQ.data ?? []}
+          docRules={docRulesQ.data ?? []}
           certTypes={certTypesQ.data ?? []}
           locations={locations}
           locById={locById}

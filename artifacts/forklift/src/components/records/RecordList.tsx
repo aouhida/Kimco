@@ -8,12 +8,14 @@ import type { Account, Group, Location } from "@/data/setup";
 import type { RosterEmployee } from "@/data/employees";
 import { fmtDateShort, formatLocationCode } from "@/employees/employeeHelpers";
 import { formatDocTypeLabel } from "@/records/recordsLogic";
+import type { DocRuleRow } from "@/setup/docRulesLogic";
 import { formatComboName, type ComboLookups } from "@/equipment/equipmentLogic";
 import { RecordForm } from "./RecordForm";
 import { FileCapture } from "./FileCapture";
 
 interface SharedLookups {
   docTypes: DocTypeLookup[];
+  docRules: DocRuleRow[];
   certTypes: Lookup[];
   locations: Location[];
   groups: Group[];
@@ -231,6 +233,7 @@ export function RecordLine(
           editing={record}
           fileOnly={mode === "upload"}
           docTypes={docTypes}
+          docRules={props.docRules}
           certTypes={certTypes}
           locations={props.locations}
           groups={props.groups}

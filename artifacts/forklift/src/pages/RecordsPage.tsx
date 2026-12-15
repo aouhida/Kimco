@@ -44,7 +44,7 @@ export function RecordsPage() {
   const rosterQ = useQuery({ queryKey: ["employees-roster"], queryFn: employeesApi.roster, staleTime: 60_000 });
   const docTypesQ = useQuery({ queryKey: ["doc-types"], queryFn: recordsApi.docTypes, staleTime: 60_000 });
   const certTypesQ = useQuery({ queryKey: ["cert-types"], queryFn: recordsApi.certTypes, staleTime: 60_000 });
-  const gateRulesQ = useQuery({ queryKey: ["l-gates"], queryFn: listsApi.gateRules, staleTime: 60_000 });
+  const docRulesQ = useQuery({ queryKey: ["doc-rules"], queryFn: listsApi.docRules, staleTime: 60_000 });
   const accountsQ = useQuery({ queryKey: ["setup-accounts"], queryFn: setupApi.accounts, staleTime: 60_000 });
   const branchesQ = useQuery({ queryKey: ["setup-branches"], queryFn: setupApi.branches, staleTime: 60_000 });
   const groupsQ = useQuery({ queryKey: ["setup-groups"], queryFn: setupApi.groups, staleTime: 60_000 });
@@ -66,7 +66,7 @@ export function RecordsPage() {
   const employees = rosterQ.data ?? [];
   const docTypes = docTypesQ.data ?? [];
   const certTypes = certTypesQ.data ?? [];
-  const gateRules = gateRulesQ.data ?? [];
+  const docRules = docRulesQ.data ?? [];
   const accounts = accountsQ.data ?? [];
   const branches = branchesQ.data ?? [];
   const groups = groupsQ.data ?? [];
@@ -107,13 +107,13 @@ export function RecordsPage() {
     if (!selectedEmp) return [];
     return requiredTestsForLocation(
       docTypes,
-      gateRules,
+      docRules,
       selectedEmp.home_building_id,
       selectedAccount?.id ?? null,
       selectedAccount?.name ?? null,
       empRecordsQ.data ?? [],
     );
-  }, [selectedEmp, docTypes, gateRules, selectedAccount, empRecordsQ.data]);
+  }, [selectedEmp, docTypes, docRules, selectedAccount, empRecordsQ.data]);
 
   const handleRecordChanged = (message?: string) => {
     if (message) setToast(message);
@@ -204,6 +204,7 @@ export function RecordsPage() {
               <RecordForm
                 employee={selectedEmp}
                 docTypes={docTypes}
+                docRules={docRules}
                 certTypes={certTypes}
                 locations={locations}
                 groups={groups}
@@ -220,6 +221,7 @@ export function RecordsPage() {
                 isLoading={empRecordsQ.isLoading}
                 error={empRecordsQ.error}
                 docTypes={docTypes}
+                docRules={docRules}
                 certTypes={certTypes}
                 locations={locations}
                 groups={groups}
@@ -245,6 +247,7 @@ export function RecordsPage() {
         <BulkUpload
           employees={employees}
           docTypes={docTypes}
+          docRules={docRules}
           certTypes={certTypes}
           locations={locations}
           groups={groups}

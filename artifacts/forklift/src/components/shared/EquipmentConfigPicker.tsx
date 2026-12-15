@@ -92,7 +92,7 @@ export function EquipmentConfigPicker({
             </button>
           )}
           {role === "admin" && !compact && (
-            <Link to="/setup/lists" className="text-navy-800 underline">
+            <Link to="/setup/equipment-combos" className="text-navy-800 underline">
               Manage equipment
             </Link>
           )}

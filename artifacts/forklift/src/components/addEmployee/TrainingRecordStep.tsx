@@ -4,6 +4,7 @@ import { IconCamera, IconPaperclip } from "@tabler/icons-react";
 import { plainMessage } from "@/lib/errors";
 import { recordsApi } from "@/data/records";
 import { listsApi } from "@/data/lists";
+import { docRule } from "@/setup/docRulesLogic";
 import { appointmentsApi } from "@/data/appointments";
 import type { RosterEmployee } from "@/data/employees";
 import type { Branch, Division, Group, Location } from "@/data/setup";
@@ -44,26 +45,27 @@ export function TrainingRecordStep({
   onSkip,
 }: Props) {
   const docTypesQ = useQuery({ queryKey: ["doc-types-all"], queryFn: listsApi.docTypes });
-  const gateRulesQ = useQuery({ queryKey: ["gate-rules"], queryFn: listsApi.gateRules });
+  const docRulesQ = useQuery({ queryKey: ["doc-rules"], queryFn: listsApi.docRules });
   const certTypesQ = useQuery({ queryKey: ["cert-types-full"], queryFn: appointmentsApi.certTypes });
 
   const activeDocTypes = useMemo(() => (docTypesQ.data ?? []).filter((d) => d.active), [docTypesQ.data]);
   const certTypes = certTypesQ.data ?? [];
 
-  // Identify the required written test for this person's home location (for ADD-40 intro text & Record eval gating)
+  const homeAccountId = useMemo(() => {
+    const loc = locations.find((l) => l.id === employee.home_building_id);
+    const grp = loc ? groups.find((g) => g.id === loc.campus_id) : undefined;
+    return grp?.client_id ?? null;
+  }, [locations, groups, employee.home_building_id]);
+
+  // Identify the required written test for this person's home location via unified docRule
   const requiredTestDoc = useMemo(() => {
-    const ruleByDoc = new Map<string, string>();
-    for (const r of gateRulesQ.data ?? []) {
-      if (r.building_id === employee.home_building_id) ruleByDoc.set(r.doc_type_id, r.timing);
-    }
+    const rules = docRulesQ.data ?? [];
     return activeDocTypes.find((d) => {
       if (!d.is_test) return false;
-      const override = ruleByDoc.get(d.id);
-      if (override === "none") return false;
-      if (override === "eval" || override === "schedule") return true;
-      return d.gates_eval || d.gates_schedule;
+      const { rule } = docRule(d.id, employee.home_building_id, homeAccountId, rules);
+      return rule === "eval" || rule === "schedule";
     });
-  }, [activeDocTypes, gateRulesQ.data, employee.home_building_id]);
+  }, [activeDocTypes, docRulesQ.data, employee.home_building_id, homeAccountId]);
 
   // Default to Kimco forklift test if present, else required test, else first active doc type
   const defaultDocTypeId = useMemo(() => {
@@ -98,11 +100,10 @@ export function TrainingRecordStep({
   const isTest = chosenDoc?.is_test ?? false;
 
   const doesDocGateEval = (docId: string): boolean => {
-    const d = activeDocTypes.find((x) => x.id === docId);
-    if (!d) return false;
-    const rule = (gateRulesQ.data ?? []).find((r) => r.building_id === buildingId && r.doc_type_id === docId);
-    if (rule) return rule.timing === "eval" || rule.timing === "schedule";
-    return d.gates_eval || d.gates_schedule;
+    const loc = locations.find((l) => l.id === buildingId);
+    const grp = loc ? groups.find((g) => g.id === loc.campus_id) : undefined;
+    const { rule } = docRule(docId, buildingId, grp?.client_id ?? null, docRulesQ.data ?? []);
+    return rule === "eval" || rule === "schedule";
   };
 
   const pickFile = (f: File | undefined) => {

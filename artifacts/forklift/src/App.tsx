@@ -21,6 +21,10 @@ import { ListsPage } from "@/pages/ListsPage";
 import { EquipmentListsPage } from "@/pages/EquipmentListsPage";
 import { EquipmentCombosPage } from "@/pages/EquipmentCombosPage";
 import { EquipmentByLocationPage } from "@/pages/EquipmentByLocationPage";
+import { CertifiersPage } from "@/pages/CertifiersPage";
+import { DocumentationTypesPage } from "@/pages/DocumentationTypesPage";
+import { CertificationTypesPage } from "@/pages/CertificationTypesPage";
+import { ReasonListsPage } from "@/pages/ReasonListsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { BullhornPage } from "@/pages/BullhornPage";
 import { UsersPage } from "@/pages/UsersPage";
@@ -37,6 +41,10 @@ const PAGES: Record<string, ReactElement> = {
   "/setup/equipment-lists": <EquipmentListsPage />,
   "/setup/equipment-combos": <EquipmentCombosPage />,
   "/setup/equipment-by-location": <EquipmentByLocationPage />,
+  "/setup/certifiers": <CertifiersPage />,
+  "/setup/doc-types": <DocumentationTypesPage />,
+  "/setup/cert-types": <CertificationTypesPage />,
+  "/setup/reasons": <ReasonListsPage />,
   "/employees": <EmployeesPage />,
   "/employees/add": <AddEmployeePage />,
   "/import": <ImportPage />,

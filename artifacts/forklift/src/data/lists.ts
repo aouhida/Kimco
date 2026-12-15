@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { unwrap } from "@/lib/errors";
 import { rpc } from "./rpc";
+import type { DocRuleRow, DocRuleValue } from "@/setup/docRulesLogic";
 
 export interface NamedItem {
   id: string;
@@ -40,6 +41,22 @@ export interface EvaluatorRow {
   id: string;
   full_name: string;
   campus_id: string | null;
+  user_id: string | null;
+  active: boolean;
+}
+
+export interface CertifierReachInfo {
+  is_admin: boolean;
+  groups: string[];
+  location_count: number;
+  open_evals: number;
+}
+
+export interface CertifierLoginOption {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
   active: boolean;
 }
 
@@ -49,17 +66,24 @@ export interface DocTypeRow {
   code: string | null;
   client_id: string | null;
   is_test: boolean;
-  gates_eval: boolean;
-  gates_schedule: boolean;
   sort_order: number;
   active: boolean;
 }
 
-export interface GateRuleRow {
-  id: string;
+export interface DocTypeUsageRow {
   doc_type_id: string;
-  building_id: string;
-  timing: "none" | "eval" | "schedule";
+  record_count: number;
+  account_names: string[];
+}
+
+export interface CertTypeRow {
+  id: string;
+  name: string;
+  code: string | null;
+  icon: string | null;
+  color: string | null;
+  sort_order: number;
+  active: boolean;
 }
 
 export interface ReasonRow {
@@ -67,6 +91,7 @@ export interface ReasonRow {
   list: string;
   label: string;
   needs_text: boolean;
+  sort_order: number;
   active: boolean;
 }
 
@@ -146,7 +171,44 @@ export const listsApi = {
   attachments: simple("attachments"),
   powerTrains: simple("power_trains"),
   agencies: simple("agencies"),
-  certTypes: simple("cert_types"),
+
+  certTypes: {
+    list: async () =>
+      unwrap<CertTypeRow[]>(
+        "select cert_types",
+        await supabase()
+          .from("cert_types")
+          .select("id,name,code,icon,color,sort_order,active")
+          .order("sort_order")
+          .order("name"),
+      ),
+    add: async (c: { name: string; icon?: string; color?: string; sort_order?: number }) =>
+      unwrap(
+        "insert cert_types",
+        await supabase().from("cert_types").insert({
+          name: c.name.trim(),
+          icon: c.icon ?? "star",
+          color: c.color ?? "gray",
+          sort_order: c.sort_order ?? 100,
+          active: true,
+        }),
+      ),
+    update: async (id: string, patch: { name?: string; icon?: string; color?: string; sort_order?: number }) =>
+      unwrap(
+        "update cert_types",
+        await supabase()
+          .from("cert_types")
+          .update({
+            ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+            ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
+            ...(patch.color !== undefined ? { color: patch.color } : {}),
+            ...(patch.sort_order !== undefined ? { sort_order: patch.sort_order } : {}),
+          })
+          .eq("id", id),
+      ),
+    toggle: async (id: string, active: boolean) =>
+      unwrap("update cert_types", await supabase().from("cert_types").update({ active }).eq("id", id)),
+  },
 
   configs: async () =>
     unwrap<EquipConfig[]>(
@@ -193,51 +255,141 @@ export const listsApi = {
 
   equipmentUsage: () => rpc<EquipmentUsage>("equipment_usage"),
 
+  // Certifiers (evaluators)
   evaluators: async () =>
     unwrap<EvaluatorRow[]>(
       "select evaluators",
-      await supabase().from("evaluators").select("id,full_name,campus_id,active").order("full_name"),
+      await supabase().from("evaluators").select("id,full_name,campus_id,user_id,active").order("full_name"),
     ),
-  addEvaluator: async (full_name: string, campus_id: string | null) =>
+  addEvaluator: async (full_name: string, campus_id: string | null, user_id: string | null = null) =>
     unwrap(
       "insert evaluators",
-      await supabase().from("evaluators").insert({ full_name: full_name.trim(), campus_id: campus_id || null, active: true }),
+      await supabase().from("evaluators").insert({
+        full_name: full_name.trim(),
+        campus_id: campus_id || null,
+        user_id: user_id || null,
+        active: true,
+      }),
+    ),
+  updateEvaluator: async (id: string, patch: { full_name?: string; campus_id?: string | null; user_id?: string | null }) =>
+    unwrap(
+      "update evaluators",
+      await supabase()
+        .from("evaluators")
+        .update({
+          ...(patch.full_name !== undefined ? { full_name: patch.full_name.trim() } : {}),
+          ...(patch.campus_id !== undefined ? { campus_id: patch.campus_id || null } : {}),
+          ...(patch.user_id !== undefined ? { user_id: patch.user_id || null } : {}),
+        })
+        .eq("id", id),
     ),
   toggleEvaluator: async (id: string, active: boolean) =>
     unwrap("update evaluators", await supabase().from("evaluators").update({ active }).eq("id", id)),
+  certifierReach: () => rpc<Record<string, CertifierReachInfo>>("certifier_reach"),
+  certifierLoginOptions: async () =>
+    unwrap<CertifierLoginOption[]>(
+      "select app_users for certifiers",
+      await supabase()
+        .from("app_users")
+        .select("id,full_name,email,role,active")
+        .eq("active", true)
+        .neq("role", "client")
+        .order("full_name"),
+    ),
 
+  // Documentation types & Document rules (Spec 14 A3)
   docTypes: async () =>
     unwrap<DocTypeRow[]>(
       "select doc_types",
       await supabase()
         .from("doc_types")
-        .select("id,name,code,client_id,is_test,gates_eval,gates_schedule,sort_order,active")
+        .select("id,name,code,client_id,is_test,sort_order,active")
         .order("sort_order")
         .order("name"),
     ),
-  addDocType: async (d: { name: string; code: string | null; is_test: boolean; gates_eval: boolean; gates_schedule: boolean }) =>
-    unwrap("insert doc_types", await supabase().from("doc_types").insert({ ...d, active: true })),
+  addDocType: async (d: { name: string; is_test: boolean; sort_order?: number }) =>
+    unwrap(
+      "insert doc_types",
+      await supabase().from("doc_types").insert({
+        name: d.name.trim(),
+        is_test: d.is_test,
+        sort_order: d.sort_order ?? 100,
+        active: true,
+      }),
+    ),
+  updateDocType: async (id: string, patch: { name?: string; is_test?: boolean; sort_order?: number }) =>
+    unwrap(
+      "update doc_types",
+      await supabase()
+        .from("doc_types")
+        .update({
+          ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+          ...(patch.is_test !== undefined ? { is_test: patch.is_test } : {}),
+          ...(patch.sort_order !== undefined ? { sort_order: patch.sort_order } : {}),
+        })
+        .eq("id", id),
+    ),
   toggleDocType: async (id: string, active: boolean) =>
     unwrap("update doc_types", await supabase().from("doc_types").update({ active }).eq("id", id)),
 
-  gateRules: async () =>
-    unwrap<GateRuleRow[]>(
-      "select doc_gate_rules",
-      await supabase().from("doc_gate_rules").select("id,doc_type_id,building_id,timing"),
+  docRules: async () =>
+    unwrap<DocRuleRow[]>(
+      "select doc_rules",
+      await supabase().from("doc_rules").select("id,doc_type_id,client_id,building_id,rule"),
     ),
-  saveGateRule: async (doc_type_id: string, building_id: string, timing: "none" | "eval" | "schedule") =>
-    unwrap(
-      "upsert doc_gate_rules",
-      await supabase().from("doc_gate_rules").upsert({ doc_type_id, building_id, timing }, { onConflict: "doc_type_id,building_id" }),
-    ),
+  setDocRule: (p: { docTypeId: string; clientId?: string | null; buildingId?: string | null; rule: DocRuleValue | "" }) =>
+    rpc<void>("set_doc_rule", {
+      p_doc: p.docTypeId,
+      p_client: p.clientId ?? null,
+      p_building: p.buildingId ?? null,
+      p_rule: p.rule || null,
+    }),
+  docTypeUsage: () => rpc<DocTypeUsageRow[]>("doc_type_usage"),
+  fixDocTypeName: (id: string, name: string, reason: string) =>
+    rpc<void>("fix_doc_type_name", { p_id: id, p_name: name, p_reason: reason }),
+  deleteDocType: (id: string) => rpc<void>("delete_doc_type", { p_id: id }),
+  docRuleEffect: (p: { docTypeId: string; clientId?: string | null; buildingId?: string | null; rule: DocRuleValue }) =>
+    rpc<{ missing_people: number; booked_evals: number }>("doc_rule_effect", {
+      p_doc: p.docTypeId,
+      p_client: p.clientId ?? null,
+      p_building: p.buildingId ?? null,
+      p_rule: p.rule,
+    }),
 
+  // Reason lists (Spec 14 A5)
   reasons: async () =>
     unwrap<ReasonRow[]>(
       "select reason_codes",
-      await supabase().from("reason_codes").select("id,list,label,needs_text,active").order("list").order("sort_order"),
+      await supabase()
+        .from("reason_codes")
+        .select("id,list,label,needs_text,sort_order,active")
+        .order("list")
+        .order("sort_order")
+        .order("label"),
     ),
-  addReason: async (r: { list: string; label: string; needs_text: boolean }) =>
-    unwrap("insert reason_codes", await supabase().from("reason_codes").insert({ ...r, active: true })),
+  addReason: async (r: { list: string; label: string; needs_text: boolean; sort_order?: number }) =>
+    unwrap(
+      "insert reason_codes",
+      await supabase().from("reason_codes").insert({
+        list: r.list,
+        label: r.label.trim(),
+        needs_text: r.needs_text,
+        sort_order: r.sort_order ?? 100,
+        active: true,
+      }),
+    ),
+  updateReason: async (id: string, patch: { label?: string; needs_text?: boolean; sort_order?: number }) =>
+    unwrap(
+      "update reason_codes",
+      await supabase()
+        .from("reason_codes")
+        .update({
+          ...(patch.label !== undefined ? { label: patch.label.trim() } : {}),
+          ...(patch.needs_text !== undefined ? { needs_text: patch.needs_text } : {}),
+          ...(patch.sort_order !== undefined ? { sort_order: patch.sort_order } : {}),
+        })
+        .eq("id", id),
+    ),
   toggleReason: async (id: string, active: boolean) =>
     unwrap("update reason_codes", await supabase().from("reason_codes").update({ active }).eq("id", id)),
 

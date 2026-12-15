@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthProvider";
 import { recordsApi, type WrittenTestRow } from "@/data/records";
-import { listsApi, type GateRuleRow, type DocTypeRow } from "@/data/lists";
+import { listsApi, type DocTypeRow } from "@/data/lists";
+import type { DocRuleRow } from "@/setup/docRulesLogic";
 import { setupApi, type Group, type Location } from "@/data/setup";
 import type { CertType } from "@/data/appointments";
 import type { RosterEmployee } from "@/data/employees";
@@ -19,7 +20,7 @@ interface Props {
   isLoading: boolean;
   error: unknown;
   docTypes: DocTypeRow[];
-  gateRules: GateRuleRow[];
+  docRules: DocRuleRow[];
   certTypes: CertType[];
   locations: Location[];
   locById: Map<string, Location>;
@@ -39,7 +40,7 @@ export function RecordsSection({
   isLoading,
   error,
   docTypes,
-  gateRules,
+  docRules,
   certTypes,
   locations,
   locById,
@@ -99,13 +100,13 @@ export function RecordsSection({
     () =>
       requiredTestsForLocation(
         fullDocTypes,
-        gateRules,
+        docRules,
         employee.home_building_id,
         homeAccount?.id ?? null,
         homeAccount?.name ?? null,
         records ?? [],
       ),
-    [fullDocTypes, gateRules, employee.home_building_id, homeAccount, records],
+    [fullDocTypes, docRules, employee.home_building_id, homeAccount, records],
   );
 
   return (
@@ -145,6 +146,7 @@ export function RecordsSection({
         <RecordForm
           employee={employee}
           docTypes={fullDocTypes}
+          docRules={docRules}
           certTypes={certTypes}
           locations={locations}
           groups={groups}
@@ -168,6 +170,7 @@ export function RecordsSection({
         isLoading={isLoading}
         error={error}
         docTypes={fullDocTypes}
+        docRules={docRules}
         certTypes={certTypes}
         locations={locations}
         groups={groups}

@@ -1,19 +1,13 @@
+import { docRule, isDocOnFile, offeredDocTypesAtLocation, type DocRuleRow } from "@/setup/docRulesLogic";
+
 export interface DocTypeLike {
   id: string;
   name: string;
   code?: string | null;
   client_id?: string | null;
   is_test: boolean;
-  gates_eval: boolean;
-  gates_schedule: boolean;
   sort_order?: number;
   active: boolean;
-}
-
-export interface GateRuleLike {
-  doc_type_id: string;
-  building_id: string;
-  timing: "none" | "eval" | "schedule";
 }
 
 export interface WrittenTestLike {
@@ -82,22 +76,22 @@ export function validateUploadFile(file: { name: string; type: string; size: num
   return null;
 }
 
-/** Documentation types applicable to a location's account (shared + account-specific). */
+/** Documentation types offered at a location via unified docRule (not 'off'). */
 export function applicableDocTypes<T extends DocTypeLike>(
   docTypes: T[],
+  buildingId: string | null | undefined,
   locationAccountId: string | null | undefined,
+  docRules: DocRuleRow[],
   alwaysIncludeId?: string | null,
 ): T[] {
-  return docTypes.filter((d) => {
-    if (alwaysIncludeId && d.id === alwaysIncludeId) return true;
-    if (!d.active) return false;
-    if (!d.client_id) return true;
-    return Boolean(locationAccountId && d.client_id === locationAccountId);
-  });
+  return offeredDocTypesAtLocation(docTypes, buildingId, locationAccountId, docRules, alwaysIncludeId);
 }
 
 /** Formats a documentation type name, appending (Account) for client written tests without hardcoding any account name. */
-export function formatDocTypeLabel(docType: Pick<DocTypeLike, "name" | "code" | "client_id">, accountName?: string | null): string {
+export function formatDocTypeLabel(
+  docType: Pick<DocTypeLike, "name" | "code" | "client_id">,
+  accountName?: string | null,
+): string {
   const isClientWritten =
     docType.code === "client_written" ||
     docType.code === "CLIENT_WRITTEN" ||
@@ -108,48 +102,30 @@ export function formatDocTypeLabel(docType: Pick<DocTypeLike, "name" | "code" | 
   return docType.name;
 }
 
-/** Computes required-test chips for an employee at a given location (TR-12). */
+/** Computes required-document chips for an employee at a location using unified docRule (TR-12, SET-30..31). */
 export function requiredTestsForLocation(
   docTypes: DocTypeLike[],
-  gateRules: GateRuleLike[],
+  docRules: DocRuleRow[],
   locationId: string | null | undefined,
   locationAccountId: string | null | undefined,
   accountName: string | null | undefined,
   employeeRecords: WrittenTestLike[],
 ): RequiredTestChip[] {
   if (!locationId) return [];
-  const ruleByDoc = new Map<string, "none" | "eval" | "schedule">();
-  for (const r of gateRules) {
-    if (r.building_id === locationId) {
-      ruleByDoc.set(r.doc_type_id, r.timing);
-    }
-  }
-  const applicable = applicableDocTypes(docTypes, locationAccountId);
   const chips: RequiredTestChip[] = [];
 
-  for (const d of applicable) {
-    const override = ruleByDoc.get(d.id);
-    let timing: "none" | "eval" | "schedule";
-    if (override) {
-      timing = override;
-    } else if (d.gates_schedule) {
-      timing = "schedule";
-    } else if (d.gates_eval) {
-      timing = "eval";
-    } else {
-      timing = "none";
-    }
-    if (timing === "none") continue;
+  for (const d of docTypes) {
+    if (!d.active) continue;
+    const { rule } = docRule(d.id, locationId, locationAccountId, docRules);
+    if (rule !== "schedule" && rule !== "eval") continue;
 
-    const onFile = employeeRecords.some(
-      (r) => r.doc_type_id === d.id && (d.is_test ? r.passed === true : true),
-    );
+    const onFile = isDocOnFile(d, employeeRecords);
     chips.push({
       id: d.id,
       name: formatDocTypeLabel(d, accountName),
       onFile,
-      timing,
-      tooltip: timing === "schedule" ? "Required before scheduling" : "Required by the eval (same visit is fine)",
+      timing: rule,
+      tooltip: rule === "schedule" ? "Required before scheduling" : "Required by the eval (same visit is fine)",
     });
   }
   return chips;
@@ -172,12 +148,13 @@ export interface BulkRowCheckResult {
   canSave: boolean;
 }
 
-/** Validates a single bulk upload row (TR-41, TR-45, A8). */
+/** Validates a single bulk upload row (TR-41, TR-45, A8, unified docRule). */
 export function checkBulkRow(params: {
   file: { name: string; type: string; size: number };
   date: string;
   todayIso: string;
   docType: DocTypeLike | undefined;
+  docRules: DocRuleRow[];
   activeEmployeesByEid: Map<number, BulkEmployeeLike>;
   locationAccountById: Map<string, string | null>;
   existingRecords: BulkExistingRecordLike[];
@@ -195,14 +172,15 @@ export function checkBulkRow(params: {
     return { extractedEid, employee: null, blockingError: "No matching EID", warnings, canSave: false };
   }
 
-  // Check doc type applies to employee's home location (A8)
-  if (params.docType?.client_id) {
+  // Check doc type is offered at employee's home location via unified docRule
+  if (params.docType) {
     const empAccount = params.locationAccountById.get(employee.home_building_id) ?? null;
-    if (empAccount !== params.docType.client_id) {
+    const { rule } = docRule(params.docType.id, employee.home_building_id, empAccount, params.docRules);
+    if (rule === "off") {
       return {
         extractedEid,
         employee,
-        blockingError: "Documentation type does not apply to this person's account.",
+        blockingError: "Documentation type is not used at this person's location.",
         warnings,
         canSave: false,
       };

@@ -7,10 +7,12 @@ import type { Group, Location } from "@/data/setup";
 import { formatLocationCode } from "@/employees/employeeHelpers";
 import { EidLink } from "@/components/employees/EidLink";
 import { checkBulkRow, extractEidFromFileName } from "@/records/recordsLogic";
+import type { DocRuleRow } from "@/setup/docRulesLogic";
 
 interface Props {
   employees: RosterEmployee[];
   docTypes: DocTypeLookup[];
+  docRules: DocRuleRow[];
   certTypes: Lookup[];
   locations: Location[];
   groups: Group[];
@@ -33,6 +35,7 @@ interface BulkRowState {
 export function BulkUpload({
   employees,
   docTypes,
+  docRules,
   certTypes,
   locations,
   groups,
@@ -130,6 +133,7 @@ export function BulkUpload({
         date: row.date,
         todayIso,
         docType: chosenDoc,
+        docRules,
         activeEmployeesByEid,
         locationAccountById,
         existingRecords: existing,
@@ -137,7 +141,7 @@ export function BulkUpload({
       });
       return { row, check };
     });
-  }, [rows, existingQ.data, todayIso, chosenDoc, activeEmployeesByEid, locationAccountById, eidCounts]);
+  }, [rows, existingQ.data, todayIso, chosenDoc, docRules, activeEmployeesByEid, locationAccountById, eidCounts]);
 
   const counts = useMemo(() => {
     let ready = 0;
