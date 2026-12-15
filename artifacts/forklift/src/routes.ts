@@ -6,8 +6,10 @@ export interface RouteDef {
   path: string;
   title: string;
   group: NavGroup;
-  /** Permission key that must be 1 or more. */
+  /** Permission key that must be >= minPerm (defaults to 1). */
   perm?: string;
+  /** Minimum permission level required for `perm` (1 = view, 2 = edit). */
+  minPerm?: number;
   /** Only these roles can open it (checked on top of perm). */
   roles?: Role[];
   /** Restricted strictly to Super Admins (is_super_admin = true). */
@@ -21,7 +23,7 @@ export const ROUTES: RouteDef[] = [
   { path: "/employees/add", title: "Add employee", group: "Roster", perm: "add_employee", blurb: "Add one person to the roster." },
   { path: "/import", title: "Import roster", group: "Roster", perm: "import", blurb: "Add or update many people from a file." },
   { path: "/photos", title: "Upload photos", group: "Roster", perm: "photo_upload", blurb: "Add badge photos by Employee ID." },
-  { path: "/records", title: "Training records", group: "Certification", perm: "tests", blurb: "Written tests and other required documents." },
+  { path: "/records", title: "Training records", group: "Certification", perm: "tests", minPerm: 2, blurb: "Written tests and other required documents." },
   { path: "/schedule", title: "Schedule evals", group: "Certification", perm: "schedule", blurb: "Book a Certifier for one person or a group." },
   { path: "/calendar", title: "Calendar", group: "Certification", perm: "calendar", roles: ["admin", "staff", "evaluator"], blurb: "Day, week and month views of appointments." },
   { path: "/inbox", title: "Inbox", group: "Certification", perm: "calendar", blurb: "Notices and replies about appointments." },
@@ -31,7 +33,10 @@ export const ROUTES: RouteDef[] = [
   { path: "/reports", title: "Reports", group: "Program", perm: "report_certified", blurb: "Certified operators, due dates and gaps." },
   { path: "/activity", title: "Activity log", group: "Program", roles: ["admin"], blurb: "Who changed what, and when." },
   { path: "/setup/accounts", title: "Accounts and locations", group: "Setup", roles: ["admin"], blurb: "Divisions, branches, accounts, groups and locations." },
-  { path: "/setup/lists", title: "Lists", group: "Setup", roles: ["admin"], blurb: "Equipment, brands, agencies, Certifiers and more." },
+  { path: "/setup/equipment-lists", title: "Equipment lists", group: "Setup", roles: ["admin"], blurb: "Types, brands, attachments and power trains." },
+  { path: "/setup/equipment-combos", title: "Equipment combos", group: "Setup", perm: "combos_view", blurb: "Machine setups and where they are used." },
+  { path: "/setup/equipment-by-location", title: "Equipment by location", group: "Setup", roles: ["admin"], blurb: "Assign combos to locations, copy, export and import." },
+  { path: "/setup/lists", title: "Other lists", group: "Setup", roles: ["admin"], blurb: "Certifiers, document gates, agencies, cert types and reasons." },
   { path: "/setup/users", title: "Users and access", group: "Setup", roles: ["admin"], blurb: "Logins, roles and which accounts each person can see." },
   { path: "/setup/settings", title: "Settings", group: "Setup", roles: ["admin"], blurb: "Defaults, password rules and the permissions grid." },
   { path: "/setup/bullhorn", title: "Bullhorn connection", group: "Setup", roles: ["admin"], superAdminOnly: true, blurb: "Connection test and read-only sync for Super Admins." },

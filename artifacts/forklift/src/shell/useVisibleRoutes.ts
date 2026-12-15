@@ -8,7 +8,8 @@ export function useVisibleRoutes(): RouteDef[] {
     if (r.roles && !r.roles.includes(role)) return false;
     if (r.superAdminOnly && !isSuperAdmin) return false;
     if (r.path === "/calendar" && role === "evaluator") return true;
-    if (r.perm && can(r.perm) < 1) return false;
+    if (r.path === "/setup/equipment-combos" && role === "admin") return true;
+    if (r.perm && can(r.perm) < (r.minPerm ?? 1)) return false;
     return true;
   });
 }

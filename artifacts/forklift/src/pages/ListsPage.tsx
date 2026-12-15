@@ -53,7 +53,7 @@ export function ListsPage() {
   const [gDoc, setGDoc] = useState(""); const [gBldg, setGBldg] = useState(""); const [gTiming, setGTiming] = useState<"none" | "eval" | "schedule">("eval");
   const [rList, setRList] = useState("decline"); const [rLabel, setRLabel] = useState(""); const [rText, setRText] = useState(false);
 
-  const addCfg = useMutation({ mutationFn: () => listsApi.addConfig({ equipment_type_id: cType, brand_id: cBrand, attachment_id: cAtt, power_train_id: cPow }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["l-configs"] }) });
+  const addCfg = useMutation({ mutationFn: () => listsApi.addConfig({ type_id: cType, brand_id: cBrand, attachment_id: cAtt, power_train_id: cPow }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["l-configs"] }) });
   const togCfg = useMutation({ mutationFn: (v: { id: string; a: boolean }) => listsApi.toggleConfig(v.id, v.a), onSuccess: () => void qc.invalidateQueries({ queryKey: ["l-configs"] }) });
   const setBE = useMutation({ mutationFn: (v: { config_id: string; active: boolean }) => listsApi.setBuildingEquip(bldg, v.config_id, v.active), onSuccess: () => void qc.invalidateQueries({ queryKey: ["l-bldg-eq", bldg] }) });
   const addEv = useMutation({ mutationFn: () => listsApi.addEvaluator(evName, evCampus || null), onSuccess: () => { setEvName(""); void qc.invalidateQueries({ queryKey: ["l-evals"] }); } });
@@ -65,8 +65,8 @@ export function ListsPage() {
   const togReason = useMutation({ mutationFn: (v: { id: string; a: boolean }) => listsApi.toggleReason(v.id, v.a), onSuccess: () => void qc.invalidateQueries({ queryKey: ["l-reasons"] }) });
 
   const byId = (arr: NamedItem[] | undefined, id: string) => arr?.find((x) => x.id === id)?.name ?? "?";
-  const cfgLabel = (c: { equipment_type_id: string; brand_id: string; attachment_id: string; power_train_id: string }) =>
-    [byId(types.data, c.equipment_type_id), byId(brands.data, c.brand_id), byId(atts.data, c.attachment_id), byId(powers.data, c.power_train_id)].join(" · ");
+  const cfgLabel = (c: { type_id: string; brand_id: string; attachment_id: string; power_train_id: string }) =>
+    [byId(types.data, c.type_id), byId(brands.data, c.brand_id), byId(atts.data, c.attachment_id), byId(powers.data, c.power_train_id)].join(" · ");
   const activeSet = new Set((bldgEq.data ?? []).filter((x) => x.active).map((x) => x.config_id));
 
   const tabs: { key: Tab; label: string }[] = [

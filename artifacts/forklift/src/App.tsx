@@ -18,6 +18,9 @@ import { EvalsPage } from "@/pages/EvalsPage";
 import { OverridesPage } from "@/pages/OverridesPage";
 import { BadgesPage } from "@/pages/BadgesPage";
 import { ListsPage } from "@/pages/ListsPage";
+import { EquipmentListsPage } from "@/pages/EquipmentListsPage";
+import { EquipmentCombosPage } from "@/pages/EquipmentCombosPage";
+import { EquipmentByLocationPage } from "@/pages/EquipmentByLocationPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { BullhornPage } from "@/pages/BullhornPage";
 import { UsersPage } from "@/pages/UsersPage";
@@ -26,16 +29,41 @@ import { ROUTES } from "@/routes";
 import { Shell } from "@/shell/Shell";
 import { useVisibleRoutes } from "@/shell/useVisibleRoutes";
 
-const PAGES: Record<string, ReactElement> = { "/": <DashboardPage />, "/reports": <ReportsPage />, "/activity": <ActivityPage />, "/setup/accounts": <AccountsPage />, "/employees": <EmployeesPage />, "/employees/add": <AddEmployeePage />, "/import": <ImportPage />, "/photos": <PhotosPage />, "/records": <RecordsPage />, "/schedule": <SchedulePage />, "/calendar": <CalendarPage />, "/inbox": <InboxPage />, "/evals": <EvalsPage />, "/overrides": <OverridesPage />, "/badges": <BadgesPage />, "/setup/lists": <ListsPage />, "/setup/users": <UsersPage />, "/setup/settings": <SettingsPage />, "/setup/bullhorn": <BullhornPage /> };
+const PAGES: Record<string, ReactElement> = {
+  "/": <DashboardPage />,
+  "/reports": <ReportsPage />,
+  "/activity": <ActivityPage />,
+  "/setup/accounts": <AccountsPage />,
+  "/setup/equipment-lists": <EquipmentListsPage />,
+  "/setup/equipment-combos": <EquipmentCombosPage />,
+  "/setup/equipment-by-location": <EquipmentByLocationPage />,
+  "/employees": <EmployeesPage />,
+  "/employees/add": <AddEmployeePage />,
+  "/import": <ImportPage />,
+  "/photos": <PhotosPage />,
+  "/records": <RecordsPage />,
+  "/schedule": <SchedulePage />,
+  "/calendar": <CalendarPage />,
+  "/inbox": <InboxPage />,
+  "/evals": <EvalsPage />,
+  "/overrides": <OverridesPage />,
+  "/badges": <BadgesPage />,
+  "/setup/lists": <ListsPage />,
+  "/setup/users": <UsersPage />,
+  "/setup/settings": <SettingsPage />,
+  "/setup/bullhorn": <BullhornPage />,
+};
 
 function Routed() {
   const visible = useVisibleRoutes();
   const canEmployees = visible.some((r) => r.path === "/employees");
+  const canRecords = visible.some((r) => r.path === "/records");
   return (
     <Routes>
       <Route element={<Shell />}>
         {ROUTES.filter((r) => visible.includes(r)).map((r) => <Route key={r.path} path={r.path} element={PAGES[r.path] ?? <Placeholder />} />)}
         {canEmployees && <Route path="/employees/:id" element={<EmployeesPage />} />}
+        {canRecords && <Route path="/records/:employeeId" element={<RecordsPage />} />}
         <Route path="*" element={<Navigate to={visible[0]?.path ?? "/"} replace />} />
       </Route>
     </Routes>
