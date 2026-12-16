@@ -1,6 +1,17 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
+import {
+  IconChevronDown,
+  IconChevronRight,
+  IconDownload,
+  IconHierarchy2,
+  IconLayoutList,
+  IconPlus,
+  IconSearch,
+  IconUpload,
+  IconX,
+} from "@tabler/icons-react";
 import { plainMessage } from "@/lib/errors";
 import { setupApi, TIME_ZONES, type Account } from "@/data/setup";
 import { listsApi } from "@/data/lists";
@@ -15,7 +26,7 @@ import {
   type LocationSortKey,
 } from "@/setup/accountsLogic";
 import { AccountDetailPanel } from "@/components/setup/AccountDetailPanel";
-import { LocationRowForm } from "@/components/setup/LocationRowForm";
+import { LocationRowForm, type LocationPrefill } from "@/components/setup/LocationRowForm";
 
 const SESSION_KEY = "kimco_accounts_toolbar_v1";
 
@@ -50,11 +61,12 @@ type DeleteTarget = {
   label: string;
 };
 
-/** Redesigned Accounts and Locations page (Spec 13: ACC-01..ACC-78, A8). Admin only. */
+/** Streamlined Accounts and Locations page (Spec 13: ACC-01..ACC-78, A8). Admin only. */
 export function AccountsPage() {
   const qc = useQueryClient();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const deleteConfirmRef = useRef<HTMLButtonElement | null>(null);
+  const addFormAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const initial = useMemo(loadToolbar, []);
   const [search, setSearch] = useState(initial.search);
@@ -68,6 +80,7 @@ export function AccountsPage() {
   const [banner, setBanner] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [addingRow, setAddingRow] = useState(false);
+  const [addPrefill, setAddPrefill] = useState<LocationPrefill | null>(null);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [detailAccount, setDetailAccount] = useState<Account | null>(null);
   const [renaming, setRenaming] = useState<RenameTarget | null>(null);
@@ -96,7 +109,6 @@ export function AccountsPage() {
     }
   }, [search, branchId, showOff, split, sortKey, sortDir, collapsed]);
 
-  // Focus inline delete confirm button when it appears (Accessibility)
   useEffect(() => {
     if (deleting) {
       setTimeout(() => deleteConfirmRef.current?.focus(), 20);
@@ -162,6 +174,27 @@ export function AccountsPage() {
 
   const totalCerts = useMemo(() => visibleRows.reduce((s, r) => s + r.certs, 0), [visibleRows]);
 
+  // Top KPI summary counts (active items)
+  const kpis = useMemo(
+    () => ({
+      divisions: divisions.filter((d) => d.active).length,
+      branches: branches.filter((b) => b.active).length,
+      accounts: accounts.filter((a) => a.active).length,
+      locations: flatRows.filter((r) => r.effectiveOn).length,
+      certs: flatRows.reduce((s, r) => s + r.certs, 0),
+    }),
+    [divisions, branches, accounts, flatRows],
+  );
+
+  const openQuickAdd = (prefill: LocationPrefill | null) => {
+    setEditingRowId(null);
+    setAddPrefill(prefill);
+    setAddingRow(true);
+    setTimeout(() => {
+      addFormAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 20);
+  };
+
   const toggleSort = (key: LocationSortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else {
@@ -180,7 +213,6 @@ export function AccountsPage() {
   };
 
   const handleCollapseAll = () => {
-    // Collapse every branch so divisions and branch headings remain showing (ACC-15)
     const keys = new Set<string>();
     for (const d of sections) {
       for (const b of d.branches) {
@@ -359,14 +391,17 @@ export function AccountsPage() {
     },
   });
 
-  const SortTh = ({ col, label }: { col: LocationSortKey; label: string }) => {
+  // Grouped mode hides redundant Division/Branch/Group columns (6 crisp cols); Flat mode shows all 9 cols
+  const colSpan = split ? 6 : 9;
+
+  const SortTh = ({ col, label, className = "" }: { col: LocationSortKey; label: string; className?: string }) => {
     const active = sortKey === col;
     const arrow = active ? (sortDir === "asc" ? " ▲" : " ▼") : "";
     return (
-      <th className="p-2.5 whitespace-nowrap">
+      <th className={`px-3 py-2.5 whitespace-nowrap ${className}`}>
         <button
           type="button"
-          className="inline-flex items-center font-semibold text-slate-800 hover:text-navy-900"
+          className="inline-flex items-center font-semibold text-slate-700 hover:text-navy-900"
           aria-label={`Sort by ${label}${active ? `, currently ${sortDir === "asc" ? "ascending" : "descending"}` : ""}`}
           onClick={() => toggleSort(col)}
         >
@@ -380,8 +415,8 @@ export function AccountsPage() {
   const renderLocationRow = (r: FlatLocationRow) => {
     if (editingRowId === r.locationId) {
       return (
-        <tr key={r.locationId}>
-          <td colSpan={9} className="p-2">
+        <tr key={r.locationId} className="bg-navy-50/30">
+          <td colSpan={colSpan} className="p-3">
             <LocationRowForm
               editing={r}
               divisions={divisions}
@@ -407,16 +442,30 @@ export function AccountsPage() {
     const acctObj = accounts.find((a) => a.id === r.accountId);
 
     return (
-      <tr key={r.locationId} className={r.effectiveOn ? "" : "bg-slate-50 text-slate-500 opacity-75"}>
-        <td className="p-2.5">{r.divisionName || "—"}</td>
-        <td className="p-2.5">
-          {r.branchName ? r.branchName : <span className="badge badge-warn">Not set</span>}
+      <tr
+        key={r.locationId}
+        className={`transition-colors hover:bg-slate-50/80 ${r.effectiveOn ? "" : "bg-slate-50/60 text-slate-500 opacity-75"}`}
+      >
+        {!split && <td className="px-3 py-2.5 text-slate-700">{r.divisionName || "—"}</td>}
+        {!split && (
+          <td className="px-3 py-2.5">
+            {r.branchName ? (
+              <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
+                {r.branchName}
+              </span>
+            ) : (
+              <span className="badge badge-warn">Not set</span>
+            )}
+          </td>
+        )}
+        <td className={`px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap ${split ? "pl-10" : ""}`}>
+          {r.code}
         </td>
-        <td className="p-2.5">
+        <td className="px-3 py-2.5 whitespace-nowrap">
           {acctObj ? (
             <button
               type="button"
-              className="font-semibold text-navy-800 underline hover:text-navy-950"
+              className="font-medium text-navy-800 underline decoration-navy-300 underline-offset-2 hover:text-navy-950 hover:decoration-navy-800"
               onClick={() => setDetailAccount(acctObj)}
             >
               {r.accountName}
@@ -425,35 +474,32 @@ export function AccountsPage() {
             r.accountName || "—"
           )}
         </td>
-        <td className="p-2.5 font-semibold text-slate-900 whitespace-nowrap">{r.code}</td>
-        <td className="p-2.5 whitespace-nowrap">{r.groupName}</td>
-        <td className="p-2.5">{r.address}</td>
-        <td className="p-2.5 whitespace-nowrap text-xs">
+        {!split && <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">{r.groupName}</td>}
+        <td className="px-3 py-2.5 text-slate-700">{r.address}</td>
+        <td className="px-3 py-2.5 whitespace-nowrap text-xs">
           {r.certs > 0 ? (
             <span className="font-semibold text-slate-900">
               {r.certs} cert{r.certs === 1 ? "" : "s"}
             </span>
           ) : r.inUse ? (
-            <span className="text-slate-700">In use</span>
+            <span className="text-slate-600">In use</span>
           ) : (
-            <span className="text-slate-400">Not used yet</span>
+            <span className="text-slate-400">Unused</span>
           )}
         </td>
-        <td className="p-2.5 whitespace-nowrap">
+        <td className="px-3 py-2.5 whitespace-nowrap">
           <span className={`badge ${r.effectiveOn ? "badge-ok" : "badge-off"}`}>
             {r.effectiveOn ? "On" : "Off"}
           </span>
         </td>
-        <td className="p-2.5 whitespace-nowrap">
+        <td className="px-3 py-2.5 whitespace-nowrap text-right">
           {isDeletingThis ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span>
-                Delete <strong>{r.code}</strong> ({r.groupName}) for good? Nothing uses it yet.
-              </span>
+            <div className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs">
+              <span className="text-slate-700">Delete {r.code}?</span>
               <button
                 ref={deleteConfirmRef}
                 type="button"
-                className="btn btn-danger min-h-8 h-8 px-2.5 text-xs"
+                className="btn btn-danger min-h-7 h-7 px-2.5 text-xs"
                 disabled={confirmDelete.isPending}
                 onClick={() => confirmDelete.mutate(deleting)}
               >
@@ -461,17 +507,17 @@ export function AccountsPage() {
               </button>
               <button
                 type="button"
-                className="btn btn-secondary min-h-8 h-8 px-2.5 text-xs"
+                className="btn btn-secondary min-h-7 h-7 px-2.5 text-xs"
                 onClick={() => setDeleting(null)}
               >
-                Keep it
+                Keep
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-2 text-xs">
+            <div className="inline-flex items-center gap-3 text-xs">
               <button
                 type="button"
-                className="font-semibold text-navy-800 underline hover:text-navy-950"
+                className="font-semibold text-navy-800 hover:underline"
                 onClick={() => {
                   setAddingRow(false);
                   setEditingRowId(r.locationId);
@@ -482,7 +528,7 @@ export function AccountsPage() {
               {!r.inUse ? (
                 <button
                   type="button"
-                  className="font-semibold text-red-800 underline hover:text-red-950"
+                  className="font-semibold text-red-700 hover:underline"
                   onClick={() => setDeleting({ level: "location", id: r.locationId, label: `${r.code} (${r.groupName})` })}
                 >
                   Delete
@@ -490,7 +536,7 @@ export function AccountsPage() {
               ) : (
                 <button
                   type="button"
-                  className="font-semibold text-slate-700 underline hover:text-slate-950"
+                  className="font-medium text-slate-600 hover:text-slate-900 hover:underline"
                   disabled={toggleLocation.isPending}
                   onClick={() => toggleLocation.mutate(r)}
                 >
@@ -504,13 +550,13 @@ export function AccountsPage() {
     );
   };
 
-  const renderInlineRename = (colSpan: number) => {
+  const renderInlineRename = () => {
     if (!renaming) return null;
     return (
       <tr className="bg-amber-50/70">
-        <td colSpan={colSpan} className="p-2.5">
+        <td colSpan={colSpan} className="px-4 py-2.5">
           <form
-            className="flex flex-wrap items-end gap-2"
+            className="flex flex-wrap items-end gap-2.5"
             onSubmit={(e) => {
               e.preventDefault();
               saveRename.mutate();
@@ -521,6 +567,7 @@ export function AccountsPage() {
               <input
                 id="rn-name"
                 required
+                autoFocus
                 className="field min-h-9 h-9 text-sm"
                 value={renaming.name}
                 onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
@@ -574,18 +621,33 @@ export function AccountsPage() {
 
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-sm text-slate-700">
-        One row for each location with an address. The address prints on the badge, so keep it exact. Group fills in as
-        Branch + Account, like &ldquo;82 Maersk&rdquo;. Admin only.
-      </p>
+      {/* Compact KPI summary bar */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        {[
+          { label: "Divisions", value: kpis.divisions },
+          { label: "Branches", value: kpis.branches },
+          { label: "Accounts", value: kpis.accounts },
+          { label: "Active locations", value: kpis.locations },
+          { label: "Active certs", value: kpis.certs },
+        ].map((k) => (
+          <div key={k.label} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{k.label}</p>
+            <p className="mt-0.5 text-xl font-bold text-slate-900">{k.value}</p>
+          </div>
+        ))}
+      </div>
 
+      {/* Feedback banners */}
       {banner && (
-        <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">
-          {banner}
+        <div role="status" className="flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900">
+          <span>{banner}</span>
+          <button type="button" aria-label="Dismiss message" className="text-emerald-700 hover:text-emerald-950" onClick={() => setBanner(null)}>
+            <IconX size={16} />
+          </button>
         </div>
       )}
       {(actionErr || divisionsQ.error || branchesQ.error || accountsQ.error || groupsQ.error || locationsQ.error) && (
-        <p role="alert" className="text-sm font-semibold text-red-800">
+        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-sm font-semibold text-red-800">
           {actionErr ??
             plainMessage(
               divisionsQ.error ?? branchesQ.error ?? accountsQ.error ?? groupsQ.error ?? locationsQ.error,
@@ -593,70 +655,113 @@ export function AccountsPage() {
         </p>
       )}
 
-      {/* Toolbar (ACC-10..ACC-17) */}
-      <div className="card space-y-3">
-        <div className="flex flex-wrap items-end gap-3">
+      {/* Streamlined single-card Toolbar */}
+      <div className="card space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditingRowId(null);
-              setAddingRow((v) => !v);
-            }}
+            className="btn btn-primary inline-flex items-center gap-1.5"
+            onClick={() => (addingRow && !addPrefill ? setAddingRow(false) : openQuickAdd(null))}
           >
-            Add row
+            <IconPlus size={16} />
+            Add location
           </button>
 
-          <div className="min-w-56 flex-1 max-w-sm">
-            <label className="label text-xs" htmlFor="acc-search">Search</label>
+          {/* Search with clear button */}
+          <div className="relative min-w-52 flex-1 max-w-xs">
+            <IconSearch size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               id="acc-search"
+              aria-label="Search account, location or address"
               type="search"
-              className="field"
-              placeholder="Search account, location or address"
+              className="field pl-9 pr-8"
+              placeholder="Search account, code, address…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                onClick={() => setSearch("")}
+              >
+                <IconX size={15} />
+              </button>
+            )}
           </div>
 
-          <div className="w-44">
-            <label className="label text-xs" htmlFor="acc-branch">Branch</label>
-            <select id="acc-branch" className="field" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              <option value="">All branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>Branch {b.name}</option>
-              ))}
-            </select>
-          </div>
+          <select
+            id="acc-branch"
+            aria-label="Filter by branch"
+            className="field w-40"
+            value={branchId}
+            onChange={(e) => setBranchId(e.target.value)}
+          >
+            <option value="">All branches</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>Branch {b.name}</option>
+            ))}
+          </select>
 
-          {/* Phone sort dropdown (ACC-20) */}
-          <div className="w-48 sm:hidden">
-            <label className="label text-xs" htmlFor="acc-sort-mobile">Sort</label>
-            <select
-              id="acc-sort-mobile"
-              className="field"
-              value={`${sortKey}:${sortDir}`}
-              onChange={(e) => {
-                const [k, d] = e.target.value.split(":") as [LocationSortKey, "asc" | "desc"];
-                setSortKey(k);
-                setSortDir(d);
-              }}
+          {/* Segmented view toggle: Grouped vs Flat table */}
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5" role="group" aria-label="View layout">
+            <button
+              type="button"
+              aria-pressed={split}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                split ? "bg-white text-navy-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+              onClick={() => setSplit(true)}
             >
-              <option value="group:asc">Sort: Group (A to Z)</option>
-              <option value="group:desc">Sort: Group (Z to A)</option>
-              <option value="location:asc">Sort: Location (A to Z)</option>
-              <option value="account:asc">Sort: Account (A to Z)</option>
-              <option value="branch:asc">Sort: Branch (A to Z)</option>
-              <option value="usedBy:desc">Sort: Most certs</option>
-            </select>
+              <IconHierarchy2 size={14} />
+              Grouped
+            </button>
+            <button
+              type="button"
+              aria-pressed={!split}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                !split ? "bg-white text-navy-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+              onClick={() => setSplit(false)}
+            >
+              <IconLayoutList size={14} />
+              Flat table
+            </button>
           </div>
 
-          <div className="ml-auto flex flex-wrap gap-2">
-            <button type="button" className="btn btn-secondary" onClick={handleExportExcel}>
-              Export Excel
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <input type="checkbox" className="h-3.5 w-3.5" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />
+            Show off
+          </label>
+
+          {/* Mobile sort */}
+          <select
+            id="acc-sort-mobile"
+            aria-label="Sort locations"
+            className="field w-44 sm:hidden"
+            value={`${sortKey}:${sortDir}`}
+            onChange={(e) => {
+              const [k, d] = e.target.value.split(":") as [LocationSortKey, "asc" | "desc"];
+              setSortKey(k);
+              setSortDir(d);
+            }}
+          >
+            <option value="group:asc">Sort: Group (A–Z)</option>
+            <option value="location:asc">Sort: Location (A–Z)</option>
+            <option value="account:asc">Sort: Account (A–Z)</option>
+            <option value="branch:asc">Sort: Branch (A–Z)</option>
+            <option value="usedBy:desc">Sort: Most certs</option>
+          </select>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <button type="button" className="btn btn-secondary inline-flex items-center gap-1.5 px-3 text-xs" onClick={handleExportExcel}>
+              <IconDownload size={15} />
+              Export
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => importInputRef.current?.click()}>
-              Import Excel
+            <button type="button" className="btn btn-secondary inline-flex items-center gap-1.5 px-3 text-xs" onClick={() => importInputRef.current?.click()}>
+              <IconUpload size={15} />
+              Import
             </button>
             <input
               ref={importInputRef}
@@ -667,30 +772,9 @@ export function AccountsPage() {
             />
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <label className="flex items-center gap-2 text-slate-800">
-            <input type="checkbox" className="h-4 w-4" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />
-            Show turned off
-          </label>
-          <label className="flex items-center gap-2 text-slate-800">
-            <input type="checkbox" className="h-4 w-4" checked={split} onChange={(e) => setSplit(e.target.checked)} />
-            Split into sections
-          </label>
-          {split && (
-            <div className="flex gap-2">
-              <button type="button" className="text-xs font-semibold text-navy-800 underline" onClick={handleExpandAll}>
-                Expand all
-              </button>
-              <button type="button" className="text-xs font-semibold text-navy-800 underline" onClick={handleCollapseAll}>
-                Collapse all
-              </button>
-            </div>
-          )}
-        </div>
       </div>
 
-      {/* Account Detail Panel (A8) */}
+      {/* Slide-over Account Detail Drawer */}
       {detailAccount && (
         <AccountDetailPanel
           account={detailAccount}
@@ -795,284 +879,353 @@ export function AccountsPage() {
         </section>
       )}
 
-      {/* Add row form at top (ACC-40) */}
-      {addingRow && (
-        <LocationRowForm
-          editing={null}
-          defaultBranchId={branchId}
-          divisions={divisions}
-          branches={branches}
-          accounts={accounts}
-          groups={groups}
-          locations={locations}
-          configs={configsQ.data ?? []}
-          buildingEquip={bldgEqQ.data ?? []}
-          onSaved={(msg) => {
-            setAddingRow(false);
-            setBanner(msg);
-            invalidateAll();
-          }}
-          onCancel={() => setAddingRow(false)}
-        />
-      )}
-
-      {/* Main Locations Table — column headings ALWAYS above columns (A8) */}
-      <div className="card overflow-x-auto p-0">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Accounts and locations</caption>
-          <thead className="bg-slate-100 text-xs text-slate-700">
-            <tr>
-              <SortTh col="division" label="Division" />
-              <SortTh col="branch" label="Branch" />
-              <SortTh col="account" label="Account" />
-              <SortTh col="location" label="Location" />
-              <SortTh col="group" label="Group" />
-              <SortTh col="address" label="Address" />
-              <SortTh col="usedBy" label="Used by" />
-              <SortTh col="status" label="Status" />
-              <th className="p-2.5">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {!split ? (
-              visibleRows.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="p-4 text-center text-slate-600">No rows match.</td>
-                </tr>
-              ) : (
-                visibleRows.map(renderLocationRow)
-              )
-            ) : sections.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="p-4 text-center text-slate-600">No rows match.</td>
-              </tr>
-            ) : (
-              sections.map((div) => {
-                const divKey = `div:${div.id ?? "none"}`;
-                const divClosed = collapsed.has(divKey);
-                const isDelDiv = deleting?.level === "division" && deleting.id === div.id;
-                return (
-                  <Fragment key={divKey}>
-                    <tr className="bg-navy-900/5 font-bold text-slate-900">
-                      <td colSpan={9} className="p-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1.5 text-left font-bold"
-                            aria-expanded={!divClosed}
-                            onClick={() => toggleSection(divKey)}
-                          >
-                            <span>{divClosed ? "▸" : "▾"}</span>
-                            <span>{div.name}</span>
-                            {!div.active && <span className="badge badge-off">Off</span>}
-                            <span className="ml-2 text-xs font-normal text-slate-600">
-                              {div.totalGroups} group{div.totalGroups === 1 ? "" : "s"}, {div.totalLocations} location
-                              {div.totalLocations === 1 ? "" : "s"}, {div.totalCerts} cert{div.totalCerts === 1 ? "" : "s"}
-                            </span>
-                          </button>
-                          {div.id && (
-                            <div className="flex items-center gap-2 text-xs font-normal">
-                              {isDelDiv ? (
-                                <>
-                                  <span>Delete {div.name} for good?</span>
-                                  <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
-                                  <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep it</button>
-                                </>
-                              ) : (
-                                <>
-                                  <button type="button" className="font-semibold text-navy-800 underline" onClick={() => setRenaming({ level: "division", id: div.id!, name: div.name })}>Rename</button>
-                                  {div.isEmpty ? (
-                                    <button type="button" className="font-semibold text-red-800 underline" onClick={() => setDeleting({ level: "division", id: div.id!, label: div.name })}>Delete</button>
-                                  ) : (
-                                    <button type="button" className="font-semibold text-slate-700 underline" onClick={() => toggleHeading.mutate({ level: "division", id: div.id!, name: div.name, active: !div.active })}>
-                                      {div.active ? "Turn off" : "Turn on"}
-                                    </button>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                    {renaming?.level === "division" && renaming.id === div.id && renderInlineRename(9)}
-
-                    {!divClosed &&
-                      div.branches.map((br) => {
-                        const brKey = `br:${div.id ?? "none"}:${br.id ?? "none"}`;
-                        const brClosed = collapsed.has(brKey);
-                        const isDelBr = deleting?.level === "branch" && deleting.id === br.id;
-                        return (
-                          <Fragment key={brKey}>
-                            <tr className="bg-slate-100/90 font-semibold text-slate-900">
-                              <td colSpan={9} className="py-2 pl-6 pr-2.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1.5 text-left font-semibold"
-                                    aria-expanded={!brClosed}
-                                    onClick={() => toggleSection(brKey)}
-                                  >
-                                    <span>{brClosed ? "▸" : "▾"}</span>
-                                    <span>{br.id ? `Branch ${br.name}` : br.name}</span>
-                                    {!br.active && <span className="badge badge-off">Off</span>}
-                                    <span className="ml-2 text-xs font-normal text-slate-600">
-                                      {br.totalGroups} group{br.totalGroups === 1 ? "" : "s"}, {br.totalLocations} location
-                                      {br.totalLocations === 1 ? "" : "s"}, {br.totalCerts} cert{br.totalCerts === 1 ? "" : "s"}
-                                    </span>
-                                  </button>
-                                  {br.id && (
-                                    <div className="flex items-center gap-2 text-xs font-normal">
-                                      {isDelBr ? (
-                                        <>
-                                          <span>Delete Branch {br.name} for good?</span>
-                                          <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
-                                          <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep it</button>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <button type="button" className="font-semibold text-navy-800 underline" onClick={() => setRenaming({ level: "branch", id: br.id!, name: br.name, divisionId: br.divisionId ?? "" })}>Rename</button>
-                                          {br.isEmpty ? (
-                                            <button type="button" className="font-semibold text-red-800 underline" onClick={() => setDeleting({ level: "branch", id: br.id!, label: `Branch ${br.name}` })}>Delete</button>
-                                          ) : (
-                                            <button type="button" className="font-semibold text-slate-700 underline" onClick={() => toggleHeading.mutate({ level: "branch", id: br.id!, name: `Branch ${br.name}`, active: !br.active })}>
-                                              {br.active ? "Turn off" : "Turn on"}
-                                            </button>
-                                          )}
-                                        </>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                            {renaming?.level === "branch" && renaming.id === br.id && renderInlineRename(9)}
-
-                            {!brClosed &&
-                              br.groups.map((grp) => {
-                                const grpKey = `grp:${grp.id}`;
-                                const grpClosed = collapsed.has(grpKey);
-                                const isDelGrp = deleting?.level === "campus" && deleting.id === grp.id;
-                                return (
-                                  <Fragment key={grpKey}>
-                                    <tr className="bg-slate-50 font-medium text-slate-800">
-                                      <td colSpan={9} className="py-1.5 pl-10 pr-2.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                          <button
-                                            type="button"
-                                            className="inline-flex items-center gap-1.5 text-left font-semibold"
-                                            aria-expanded={!grpClosed}
-                                            onClick={() => toggleSection(grpKey)}
-                                          >
-                                            <span>{grpClosed ? "▸" : "▾"}</span>
-                                            <span>{grp.name}</span>
-                                            {!grp.active && <span className="badge badge-off">Off</span>}
-                                            <span className="ml-2 text-xs font-normal text-slate-600">
-                                              {grp.totalLocations} location{grp.totalLocations === 1 ? "" : "s"},{" "}
-                                              {grp.totalCerts} cert{grp.totalCerts === 1 ? "" : "s"} · {grp.timezone}
-                                            </span>
-                                          </button>
-                                          <div className="flex items-center gap-2 text-xs font-normal">
-                                            {isDelGrp ? (
-                                              <>
-                                                <span>Delete {grp.name} for good?</span>
-                                                <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
-                                                <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep it</button>
-                                              </>
-                                            ) : (
-                                              <>
-                                                <button type="button" className="font-semibold text-navy-800 underline" onClick={() => setRenaming({ level: "group", id: grp.id, name: grp.name, timezone: grp.timezone })}>Rename</button>
-                                                {grp.isEmpty ? (
-                                                  <button type="button" className="font-semibold text-red-800 underline" onClick={() => setDeleting({ level: "campus", id: grp.id, label: grp.name })}>Delete</button>
-                                                ) : (
-                                                  <button type="button" className="font-semibold text-slate-700 underline" onClick={() => toggleHeading.mutate({ level: "group", id: grp.id, name: grp.name, active: !grp.active })}>
-                                                    {grp.active ? "Turn off" : "Turn on"}
-                                                  </button>
-                                                )}
-                                              </>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                    {renaming?.level === "group" && renaming.id === grp.id && renderInlineRename(9)}
-
-                                    {!grpClosed && grp.rows.map(renderLocationRow)}
-
-                                    {!grpClosed && grp.rows.length > 0 && (
-                                      <tr className="bg-slate-50/70 text-xs text-slate-600">
-                                        <td colSpan={6} className="py-1.5 pl-10 font-medium">
-                                          Subtotal {grp.name}: {grp.totalLocations} location
-                                          {grp.totalLocations === 1 ? "" : "s"}
-                                          {grp.onLocations < grp.totalLocations ? `, ${grp.onLocations} on` : ""}
-                                        </td>
-                                        <td colSpan={3} className="py-1.5 font-medium">
-                                          {grp.totalCerts} cert{grp.totalCerts === 1 ? "" : "s"}
-                                        </td>
-                                      </tr>
-                                    )}
-                                  </Fragment>
-                                );
-                              })}
-                          </Fragment>
-                        );
-                      })}
-                  </Fragment>
-                );
-              })
-            )}
-          </tbody>
-          <tfoot className="border-t-2 border-slate-300 bg-slate-100 text-sm font-bold text-slate-900">
-            <tr>
-              <td colSpan={6} className="p-2.5">
-                Total: {visibleRows.length} location{visibleRows.length === 1 ? "" : "s"}
-              </td>
-              <td colSpan={3} className="p-2.5">
-                {totalCerts} cert{totalCerts === 1 ? "" : "s"}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
+      {/* Contextual Add Location form */}
+      <div ref={addFormAnchorRef}>
+        {addingRow && (
+          <LocationRowForm
+            key={JSON.stringify(addPrefill ?? {})}
+            editing={null}
+            prefill={addPrefill}
+            defaultBranchId={branchId}
+            divisions={divisions}
+            branches={branches}
+            accounts={accounts}
+            groups={groups}
+            locations={locations}
+            configs={configsQ.data ?? []}
+            buildingEquip={bldgEqQ.data ?? []}
+            onSaved={(msg) => {
+              setAddingRow(false);
+              setAddPrefill(null);
+              setBanner(msg);
+              invalidateAll();
+            }}
+            onCancel={() => {
+              setAddingRow(false);
+              setAddPrefill(null);
+            }}
+          />
+        )}
       </div>
 
-      <p className="text-xs text-slate-600">
-        <strong>Delete</strong> only shows on rows nothing uses yet. Anything in use can be turned off instead: it drops
-        out of lists but stays on old certs and reports. Every change is kept in the activity log.
-      </p>
+      {/* Main Locations Table */}
+      <div className="card overflow-hidden p-0">
+        {/* Table sub-bar: result count + expand/collapse */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-600">
+          <span>
+            Showing <strong className="text-slate-900">{visibleRows.length}</strong> location
+            {visibleRows.length === 1 ? "" : "s"} · <strong className="text-slate-900">{totalCerts}</strong> cert
+            {totalCerts === 1 ? "" : "s"} · Click any account name to edit badge & term overrides.
+          </span>
+          {split && sections.length > 0 && (
+            <div className="flex items-center gap-2">
+              <button type="button" className="rounded px-2 py-0.5 font-semibold text-navy-800 hover:bg-navy-50" onClick={handleExpandAll}>
+                Expand all
+              </button>
+              <span className="text-slate-300">|</span>
+              <button type="button" className="rounded px-2 py-0.5 font-semibold text-navy-800 hover:bg-navy-50" onClick={handleCollapseAll}>
+                Collapse all
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Accounts and locations</caption>
+            <thead className="border-b border-slate-200 bg-slate-100/80 text-xs text-slate-700">
+              <tr>
+                {!split && <SortTh col="division" label="Division" />}
+                {!split && <SortTh col="branch" label="Branch" />}
+                <SortTh col="location" label="Location" className={split ? "pl-10" : ""} />
+                <SortTh col="account" label="Account" />
+                {!split && <SortTh col="group" label="Group" />}
+                <SortTh col="address" label="Address (prints on badge)" />
+                <SortTh col="usedBy" label="Used by" />
+                <SortTh col="status" label="Status" />
+                <th className="px-3 py-2.5 text-right font-semibold text-slate-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {!split ? (
+                visibleRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={colSpan} className="p-8 text-center text-slate-500">No locations match your filters.</td>
+                  </tr>
+                ) : (
+                  visibleRows.map(renderLocationRow)
+                )
+              ) : sections.length === 0 ? (
+                <tr>
+                  <td colSpan={colSpan} className="p-8 text-center text-slate-500">No locations match your filters.</td>
+                </tr>
+              ) : (
+                sections.map((div) => {
+                  const divKey = `div:${div.id ?? "none"}`;
+                  const divClosed = collapsed.has(divKey);
+                  const isDelDiv = deleting?.level === "division" && deleting.id === div.id;
+                  return (
+                    <Fragment key={divKey}>
+                      {/* Division Header */}
+                      <tr className="border-l-4 border-l-navy-800 bg-navy-900/[0.04] text-slate-900">
+                        <td colSpan={colSpan} className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 text-left text-sm font-bold text-navy-950"
+                              aria-expanded={!divClosed}
+                              onClick={() => toggleSection(divKey)}
+                            >
+                              {divClosed ? <IconChevronRight size={16} /> : <IconChevronDown size={16} />}
+                              <span>{div.name}</span>
+                              {!div.active && <span className="badge badge-off">Off</span>}
+                              <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
+                                {div.totalGroups} group{div.totalGroups === 1 ? "" : "s"} · {div.totalLocations} loc · {div.totalCerts} cert{div.totalCerts === 1 ? "" : "s"}
+                              </span>
+                            </button>
+                            {div.id && (
+                              <div className="flex items-center gap-3 text-xs">
+                                {isDelDiv ? (
+                                  <>
+                                    <span>Delete {div.name}?</span>
+                                    <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
+                                    <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep</button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button type="button" className="font-semibold text-navy-800 hover:underline" onClick={() => setRenaming({ level: "division", id: div.id!, name: div.name })}>Rename</button>
+                                    {div.isEmpty ? (
+                                      <button type="button" className="font-semibold text-red-700 hover:underline" onClick={() => setDeleting({ level: "division", id: div.id!, label: div.name })}>Delete</button>
+                                    ) : (
+                                      <button type="button" className="font-medium text-slate-600 hover:text-slate-900 hover:underline" onClick={() => toggleHeading.mutate({ level: "division", id: div.id!, name: div.name, active: !div.active })}>
+                                        {div.active ? "Turn off" : "Turn on"}
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {renaming?.level === "division" && renaming.id === div.id && renderInlineRename()}
+
+                      {!divClosed &&
+                        div.branches.map((br) => {
+                          const brKey = `br:${div.id ?? "none"}:${br.id ?? "none"}`;
+                          const brClosed = collapsed.has(brKey);
+                          const isDelBr = deleting?.level === "branch" && deleting.id === br.id;
+                          return (
+                            <Fragment key={brKey}>
+                              {/* Branch Header */}
+                              <tr className="bg-slate-100/75 text-slate-900">
+                                <td colSpan={colSpan} className="py-2 pl-6 pr-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <button
+                                      type="button"
+                                      className="inline-flex items-center gap-1.5 text-left text-sm font-semibold text-slate-900"
+                                      aria-expanded={!brClosed}
+                                      onClick={() => toggleSection(brKey)}
+                                    >
+                                      {brClosed ? <IconChevronRight size={15} /> : <IconChevronDown size={15} />}
+                                      <span>{br.id ? `Branch ${br.name}` : br.name}</span>
+                                      {!br.active && <span className="badge badge-off">Off</span>}
+                                      <span className="ml-2 text-xs font-normal text-slate-500">
+                                        {br.totalGroups} group{br.totalGroups === 1 ? "" : "s"} · {br.totalLocations} loc · {br.totalCerts} cert{br.totalCerts === 1 ? "" : "s"}
+                                      </span>
+                                    </button>
+                                    {br.id && (
+                                      <div className="flex items-center gap-3 text-xs">
+                                        {isDelBr ? (
+                                          <>
+                                            <span>Delete Branch {br.name}?</span>
+                                            <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
+                                            <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep</button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <button
+                                              type="button"
+                                              className="inline-flex items-center gap-0.5 font-semibold text-navy-800 hover:underline"
+                                              onClick={() =>
+                                                openQuickAdd({
+                                                  divisionName: div.id ? div.name : "",
+                                                  branchName: br.name,
+                                                })
+                                              }
+                                            >
+                                              <IconPlus size={13} />
+                                              Location
+                                            </button>
+                                            <button type="button" className="font-semibold text-slate-700 hover:text-navy-900 hover:underline" onClick={() => setRenaming({ level: "branch", id: br.id!, name: br.name, divisionId: br.divisionId ?? "" })}>Rename</button>
+                                            {br.isEmpty ? (
+                                              <button type="button" className="font-semibold text-red-700 hover:underline" onClick={() => setDeleting({ level: "branch", id: br.id!, label: `Branch ${br.name}` })}>Delete</button>
+                                            ) : (
+                                              <button type="button" className="font-medium text-slate-600 hover:text-slate-900 hover:underline" onClick={() => toggleHeading.mutate({ level: "branch", id: br.id!, name: `Branch ${br.name}`, active: !br.active })}>
+                                                {br.active ? "Turn off" : "Turn on"}
+                                              </button>
+                                            )}
+                                          </>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                              {renaming?.level === "branch" && renaming.id === br.id && renderInlineRename()}
+
+                              {!brClosed &&
+                                br.groups.map((grp) => {
+                                  const grpKey = `grp:${grp.id}`;
+                                  const grpClosed = collapsed.has(grpKey);
+                                  const isDelGrp = deleting?.level === "campus" && deleting.id === grp.id;
+                                  const grpSampleState = grp.rows[0]?.state ?? "";
+                                  return (
+                                    <Fragment key={grpKey}>
+                                      {/* Group Header */}
+                                      <tr className="bg-slate-50/90 text-slate-800">
+                                        <td colSpan={colSpan} className="py-1.5 pl-10 pr-3">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <button
+                                              type="button"
+                                              className="inline-flex items-center gap-1.5 text-left text-xs font-bold text-slate-800"
+                                              aria-expanded={!grpClosed}
+                                              onClick={() => toggleSection(grpKey)}
+                                            >
+                                              {grpClosed ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
+                                              <span>{grp.name}</span>
+                                              {!grp.active && <span className="badge badge-off">Off</span>}
+                                              <span className="ml-1.5 font-normal text-slate-500">
+                                                {grp.totalLocations} loc · {grp.totalCerts} cert{grp.totalCerts === 1 ? "" : "s"} · {grp.timezone.replace("America/", "").replace("_", " ")}
+                                              </span>
+                                            </button>
+                                            <div className="flex items-center gap-3 text-xs">
+                                              {isDelGrp ? (
+                                                <>
+                                                  <span>Delete {grp.name}?</span>
+                                                  <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
+                                                  <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep</button>
+                                                </>
+                                              ) : (
+                                                <>
+                                                  <button
+                                                    type="button"
+                                                    className="inline-flex items-center gap-0.5 font-semibold text-navy-800 hover:underline"
+                                                    onClick={() =>
+                                                      openQuickAdd({
+                                                        divisionName: div.id ? div.name : "",
+                                                        branchName: br.id ? br.name : "",
+                                                        accountName: grp.accountName,
+                                                        groupName: grp.name,
+                                                        state: grpSampleState,
+                                                      })
+                                                    }
+                                                  >
+                                                    <IconPlus size={13} />
+                                                    Location
+                                                  </button>
+                                                  <button type="button" className="font-semibold text-slate-700 hover:text-navy-900 hover:underline" onClick={() => setRenaming({ level: "group", id: grp.id, name: grp.name, timezone: grp.timezone })}>Rename</button>
+                                                  {grp.isEmpty ? (
+                                                    <button type="button" className="font-semibold text-red-700 hover:underline" onClick={() => setDeleting({ level: "campus", id: grp.id, label: grp.name })}>Delete</button>
+                                                  ) : (
+                                                    <button type="button" className="font-medium text-slate-600 hover:text-slate-900 hover:underline" onClick={() => toggleHeading.mutate({ level: "group", id: grp.id, name: grp.name, active: !grp.active })}>
+                                                      {grp.active ? "Turn off" : "Turn on"}
+                                                    </button>
+                                                  )}
+                                                </>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                      {renaming?.level === "group" && renaming.id === grp.id && renderInlineRename()}
+
+                                      {!grpClosed && grp.rows.map(renderLocationRow)}
+
+                                      {!grpClosed && grp.rows.length > 0 && (
+                                        <tr className="bg-slate-50/40 text-[11px] text-slate-500">
+                                          <td colSpan={3} className="py-1 pl-10 font-medium">
+                                            Subtotal {grp.name}: {grp.totalLocations} location{grp.totalLocations === 1 ? "" : "s"}
+                                            {grp.onLocations < grp.totalLocations ? `, ${grp.onLocations} on` : ""}
+                                          </td>
+                                          <td colSpan={3} className="py-1 px-3 font-medium">
+                                            {grp.totalCerts} cert{grp.totalCerts === 1 ? "" : "s"}
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </Fragment>
+                                  );
+                                })}
+                            </Fragment>
+                          );
+                        })}
+                    </Fragment>
+                  );
+                })
+              )}
+            </tbody>
+            <tfoot className="border-t-2 border-slate-300 bg-slate-100/90 text-sm font-bold text-slate-900">
+              <tr>
+                <td colSpan={split ? 3 : 6} className="px-3 py-2.5">
+                  Total: {visibleRows.length} location{visibleRows.length === 1 ? "" : "s"}
+                </td>
+                <td colSpan={3} className="px-3 py-2.5">
+                  {totalCerts} cert{totalCerts === 1 ? "" : "s"}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
 
       {/* Accounts with no locations (ACC-36, A8) */}
       {accountsWithNoLocations.length > 0 && (
-        <section className="card space-y-2" aria-label="Accounts with no locations">
-          <h3 className="text-sm font-bold text-slate-900">Accounts with no locations</h3>
+        <section className="card space-y-2.5" aria-label="Accounts with no locations">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">
+              Accounts with no locations ({accountsWithNoLocations.length})
+            </h3>
+            <span className="text-xs text-slate-500">Add a first location or click an account to edit its settings.</span>
+          </div>
           <ul className="divide-y divide-slate-100 text-sm">
             {accountsWithNoLocations.map((a) => {
               const isDel = deleting?.level === "customer" && deleting.id === a.id;
               return (
-                <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <button
                     type="button"
-                    className="font-semibold text-navy-800 underline hover:text-navy-950"
+                    className="font-semibold text-navy-800 hover:underline"
                     onClick={() => {
                       const full = accounts.find((x) => x.id === a.id);
                       if (full) setDetailAccount(full);
                     }}
                   >
-                    {a.name} ({a.code})
+                    {a.name} <span className="font-normal text-slate-500">({a.code})</span>
                   </button>
                   {isDel ? (
                     <div className="flex items-center gap-2 text-xs">
-                      <span>Delete {a.name} for good?</span>
+                      <span>Delete {a.name}?</span>
                       <button ref={deleteConfirmRef} type="button" className="btn btn-danger min-h-7 h-7 px-2 text-xs" onClick={() => confirmDelete.mutate(deleting)}>Delete</button>
-                      <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep it</button>
+                      <button type="button" className="btn btn-secondary min-h-7 h-7 px-2 text-xs" onClick={() => setDeleting(null)}>Keep</button>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      className="text-xs font-semibold text-red-800 underline"
-                      onClick={() => setDeleting({ level: "customer", id: a.id, label: a.name })}
-                    >
-                      Delete
-                    </button>
+                    <div className="flex items-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-0.5 font-semibold text-navy-800 hover:underline"
+                        onClick={() => openQuickAdd({ accountName: a.name })}
+                      >
+                        <IconPlus size={13} />
+                        Add first location
+                      </button>
+                      <button
+                        type="button"
+                        className="font-semibold text-red-700 hover:underline"
+                        onClick={() => setDeleting({ level: "customer", id: a.id, label: a.name })}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   )}
                 </li>
               );
@@ -1080,6 +1233,11 @@ export function AccountsPage() {
           </ul>
         </section>
       )}
+
+      <p className="text-xs text-slate-500">
+        <strong>Delete</strong> only appears on unused rows. Anything in use can be turned off instead so past badges
+        and reports stay intact. All changes are recorded in the activity log.
+      </p>
     </div>
   );
 }
