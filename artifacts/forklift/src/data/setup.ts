@@ -180,10 +180,10 @@ export const setupApi = {
         timezone: g.timezone,
       }),
     ),
-  updateGroup: async (id: string, patch: Partial<Pick<Group, "timezone" | "active" | "name">>) =>
+  updateGroup: async (id: string, patch: Partial<Pick<Group, "timezone" | "active" | "name" | "branch_id">>) =>
     unwrap("update campuses", await supabase().from("campuses").update(patch).eq("id", id)),
   addLocation: async (l: Omit<Location, "id" | "active">) =>
     unwrap("insert buildings", await supabase().from("buildings").insert({ ...l, code: l.code.trim() })),
-  updateLocation: async (id: string, patch: Partial<Pick<Location, "active" | "street" | "city" | "state" | "zip">>) =>
+  updateLocation: async (id: string, patch: Partial<Pick<Location, "active" | "street" | "city" | "state" | "zip" | "campus_id">>) =>
     unwrap("update buildings", await supabase().from("buildings").update(patch).eq("id", id)),
 };

@@ -5,6 +5,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconDownload,
+  IconGripVertical,
   IconHierarchy2,
   IconLayoutList,
   IconPlus,
@@ -61,6 +62,11 @@ type DeleteTarget = {
   label: string;
 };
 
+type DragItem =
+  | { kind: "branch"; id: string; name: string; currentDivisionId: string | null }
+  | { kind: "group"; id: string; name: string; clientId: string; accountName: string; currentBranchId: string | null }
+  | { kind: "location"; id: string; code: string; currentGroupId: string };
+
 /** Streamlined Accounts and Locations page (Spec 13: ACC-01..ACC-78, A8). Admin only. */
 export function AccountsPage() {
   const qc = useQueryClient();
@@ -85,6 +91,8 @@ export function AccountsPage() {
   const [detailAccount, setDetailAccount] = useState<Account | null>(null);
   const [renaming, setRenaming] = useState<RenameTarget | null>(null);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
+  const [dragItem, setDragItem] = useState<DragItem | null>(null);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
 
   // Import preview state (ACC-70..ACC-78)
   const [importFileName, setImportFileName] = useState<string | null>(null);
@@ -285,6 +293,76 @@ export function AccountsPage() {
     onError: (e) => setActionErr(plainMessage(e)),
   });
 
+  const moveByDrop = useMutation({
+    mutationFn: async (
+      action:
+        | { kind: "branch-to-division"; branchId: string; branchName: string; targetDivisionId: string | null; targetDivisionName: string }
+        | { kind: "group-to-branch"; groupId: string; groupName: string; clientId: string; accountName: string; targetBranchId: string; targetBranchName: string }
+        | { kind: "location-to-group"; locationId: string; code: string; targetGroupId: string; targetGroupName: string },
+    ) => {
+      if (action.kind === "branch-to-division") {
+        await setupApi.updateBranch(action.branchId, { division_id: action.targetDivisionId });
+        return {
+          message: `Moved Branch ${action.branchName} to ${action.targetDivisionName}.`,
+          expandKeys: [`div:${action.targetDivisionId ?? "none"}`],
+        };
+      }
+      if (action.kind === "group-to-branch") {
+        const conflict = groups.find(
+          (g) => g.id !== action.groupId && g.branch_id === action.targetBranchId && g.client_id === action.clientId,
+        );
+        if (conflict) {
+          throw new Error(`Branch ${action.targetBranchName} already has a group for ${action.accountName} (${conflict.name}).`);
+        }
+        await setupApi.updateGroup(action.groupId, { branch_id: action.targetBranchId });
+        const targetBranch = branches.find((b) => b.id === action.targetBranchId);
+        return {
+          message: `Moved ${action.groupName} to Branch ${action.targetBranchName}.`,
+          expandKeys: [
+            `div:${targetBranch?.division_id ?? "none"}`,
+            `br:${targetBranch?.division_id ?? "none"}:${action.targetBranchId}`,
+          ],
+        };
+      }
+      const dup = locations.find(
+        (l) =>
+          l.id !== action.locationId &&
+          l.campus_id === action.targetGroupId &&
+          l.code.trim().toLowerCase() === action.code.trim().toLowerCase(),
+      );
+      if (dup) {
+        throw new Error(`Location ${action.code} already exists in ${action.targetGroupName}.`);
+      }
+      await setupApi.updateLocation(action.locationId, { campus_id: action.targetGroupId });
+      const targetGroup = groups.find((g) => g.id === action.targetGroupId);
+      const targetBranch = targetGroup?.branch_id ? branches.find((b) => b.id === targetGroup.branch_id) : undefined;
+      return {
+        message: `Moved ${action.code} to ${action.targetGroupName}.`,
+        expandKeys: [
+          `div:${targetBranch?.division_id ?? "none"}`,
+          `br:${targetBranch?.division_id ?? "none"}:${targetBranch?.id ?? "none"}`,
+          `grp:${action.targetGroupId}`,
+        ],
+      };
+    },
+    onSuccess: (res) => {
+      setActionErr(null);
+      setBanner(res.message);
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        for (const k of res.expandKeys) next.delete(k);
+        return next;
+      });
+      invalidateAll();
+    },
+    onError: (e) => setActionErr(plainMessage(e)),
+  });
+
+  const clearDrag = () => {
+    setDragItem(null);
+    setDropTargetKey(null);
+  };
+
   const handleExportExcel = () => {
     const sorted = filterAndSortLocationRows(flatRows, {
       search: "",
@@ -440,11 +518,22 @@ export function AccountsPage() {
 
     const isDeletingThis = deleting?.level === "location" && deleting.id === r.locationId;
     const acctObj = accounts.find((a) => a.id === r.accountId);
+    const isDraggingThis = dragItem?.kind === "location" && dragItem.id === r.locationId;
 
     return (
       <tr
         key={r.locationId}
-        className={`transition-colors hover:bg-slate-50/80 ${r.effectiveOn ? "" : "bg-slate-50/60 text-slate-500 opacity-75"}`}
+        draggable={split && !moveByDrop.isPending}
+        onDragStart={(e) => {
+          if (!split) return;
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", `location:${r.locationId}`);
+          setDragItem({ kind: "location", id: r.locationId, code: r.code, currentGroupId: r.groupId });
+        }}
+        onDragEnd={clearDrag}
+        className={`transition-colors hover:bg-slate-50/80 ${r.effectiveOn ? "" : "bg-slate-50/60 text-slate-500 opacity-75"} ${
+          isDraggingThis ? "opacity-45 ring-2 ring-inset ring-navy-400" : ""
+        }`}
       >
         {!split && <td className="px-3 py-2.5 text-slate-700">{r.divisionName || "—"}</td>}
         {!split && (
@@ -459,7 +548,17 @@ export function AccountsPage() {
           </td>
         )}
         <td className={`px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap ${split ? "pl-10" : ""}`}>
-          {r.code}
+          <span className="inline-flex items-center gap-1.5">
+            {split && (
+              <IconGripVertical
+                size={14}
+                aria-hidden="true"
+                title="Drag to move location to another group"
+                className="shrink-0 cursor-grab text-slate-400 hover:text-navy-700 active:cursor-grabbing"
+              />
+            )}
+            {r.code}
+          </span>
         </td>
         <td className="px-3 py-2.5 whitespace-nowrap">
           {acctObj ? (
@@ -915,7 +1014,8 @@ export function AccountsPage() {
           <span>
             Showing <strong className="text-slate-900">{visibleRows.length}</strong> location
             {visibleRows.length === 1 ? "" : "s"} · <strong className="text-slate-900">{totalCerts}</strong> cert
-            {totalCerts === 1 ? "" : "s"} · Click any account name to edit badge & term overrides.
+            {totalCerts === 1 ? "" : "s"} · Click any account name to edit badge &amp; term overrides.
+            {split ? " Drag branches onto divisions, groups onto branches, or locations onto groups." : ""}
           </span>
           {split && sections.length > 0 && (
             <div className="flex items-center gap-2">
@@ -964,10 +1064,45 @@ export function AccountsPage() {
                   const divKey = `div:${div.id ?? "none"}`;
                   const divClosed = collapsed.has(divKey);
                   const isDelDiv = deleting?.level === "division" && deleting.id === div.id;
+                  const canDropBranchHere =
+                    dragItem?.kind === "branch" && dragItem.currentDivisionId !== div.id;
+                  const isDivDropActive = canDropBranchHere && dropTargetKey === divKey;
                   return (
                     <Fragment key={divKey}>
-                      {/* Division Header */}
-                      <tr className="border-l-4 border-l-navy-800 bg-navy-900/[0.04] text-slate-900">
+                      {/* Division Header (drop target for Branches) */}
+                      <tr
+                        onDragOver={(e) => {
+                          if (!canDropBranchHere) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                          if (dropTargetKey !== divKey) setDropTargetKey(divKey);
+                        }}
+                        onDragLeave={(e) => {
+                          if (dropTargetKey === divKey && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                            setDropTargetKey(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          if (!canDropBranchHere || dragItem?.kind !== "branch") return;
+                          e.preventDefault();
+                          const dragged = dragItem;
+                          clearDrag();
+                          moveByDrop.mutate({
+                            kind: "branch-to-division",
+                            branchId: dragged.id,
+                            branchName: dragged.name,
+                            targetDivisionId: div.id,
+                            targetDivisionName: div.name,
+                          });
+                        }}
+                        className={`border-l-4 border-l-navy-800 text-slate-900 transition-colors ${
+                          isDivDropActive
+                            ? "bg-navy-100 ring-2 ring-inset ring-navy-600"
+                            : canDropBranchHere
+                            ? "bg-navy-50/70"
+                            : "bg-navy-900/[0.04]"
+                        }`}
+                      >
                         <td colSpan={colSpan} className="px-3 py-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <button
@@ -982,6 +1117,11 @@ export function AccountsPage() {
                               <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
                                 {div.totalGroups} group{div.totalGroups === 1 ? "" : "s"} · {div.totalLocations} loc · {div.totalCerts} cert{div.totalCerts === 1 ? "" : "s"}
                               </span>
+                              {isDivDropActive && dragItem?.kind === "branch" && (
+                                <span className="ml-2 rounded-full bg-navy-700 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                                  Drop Branch {dragItem.name} here
+                                </span>
+                              )}
                             </button>
                             {div.id && (
                               <div className="flex items-center gap-3 text-xs">
@@ -1015,25 +1155,91 @@ export function AccountsPage() {
                           const brKey = `br:${div.id ?? "none"}:${br.id ?? "none"}`;
                           const brClosed = collapsed.has(brKey);
                           const isDelBr = deleting?.level === "branch" && deleting.id === br.id;
+                          const isDraggingBranch = dragItem?.kind === "branch" && dragItem.id === br.id;
+                          const canDropGroupHere =
+                            Boolean(br.id) && dragItem?.kind === "group" && dragItem.currentBranchId !== br.id;
+                          const isBrDropActive = canDropGroupHere && dropTargetKey === brKey;
                           return (
                             <Fragment key={brKey}>
-                              {/* Branch Header */}
-                              <tr className="bg-slate-100/75 text-slate-900">
+                              {/* Branch Header (draggable onto Divisions, drop target for Groups) */}
+                              <tr
+                                draggable={Boolean(br.id) && !moveByDrop.isPending}
+                                onDragStart={(e) => {
+                                  if (!br.id) return;
+                                  e.dataTransfer.effectAllowed = "move";
+                                  e.dataTransfer.setData("text/plain", `branch:${br.id}`);
+                                  setDragItem({
+                                    kind: "branch",
+                                    id: br.id,
+                                    name: br.name,
+                                    currentDivisionId: br.divisionId ?? null,
+                                  });
+                                }}
+                                onDragEnd={clearDrag}
+                                onDragOver={(e) => {
+                                  if (!canDropGroupHere) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = "move";
+                                  if (dropTargetKey !== brKey) setDropTargetKey(brKey);
+                                }}
+                                onDragLeave={(e) => {
+                                  if (dropTargetKey === brKey && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                    setDropTargetKey(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  if (!canDropGroupHere || !br.id || dragItem?.kind !== "group") return;
+                                  e.preventDefault();
+                                  const dragged = dragItem;
+                                  clearDrag();
+                                  moveByDrop.mutate({
+                                    kind: "group-to-branch",
+                                    groupId: dragged.id,
+                                    groupName: dragged.name,
+                                    clientId: dragged.clientId,
+                                    accountName: dragged.accountName,
+                                    targetBranchId: br.id,
+                                    targetBranchName: br.name,
+                                  });
+                                }}
+                                className={`text-slate-900 transition-colors ${
+                                  isBrDropActive
+                                    ? "bg-navy-100 ring-2 ring-inset ring-navy-600"
+                                    : canDropGroupHere
+                                    ? "bg-navy-50/60"
+                                    : "bg-slate-100/75"
+                                } ${isDraggingBranch ? "opacity-45 ring-2 ring-inset ring-navy-400" : ""}`}
+                              >
                                 <td colSpan={colSpan} className="py-2 pl-6 pr-3">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <button
-                                      type="button"
-                                      className="inline-flex items-center gap-1.5 text-left text-sm font-semibold text-slate-900"
-                                      aria-expanded={!brClosed}
-                                      onClick={() => toggleSection(brKey)}
-                                    >
-                                      {brClosed ? <IconChevronRight size={15} /> : <IconChevronDown size={15} />}
-                                      <span>{br.id ? `Branch ${br.name}` : br.name}</span>
-                                      {!br.active && <span className="badge badge-off">Off</span>}
-                                      <span className="ml-2 text-xs font-normal text-slate-500">
-                                        {br.totalGroups} group{br.totalGroups === 1 ? "" : "s"} · {br.totalLocations} loc · {br.totalCerts} cert{br.totalCerts === 1 ? "" : "s"}
-                                      </span>
-                                    </button>
+                                    <div className="inline-flex items-center gap-1.5">
+                                      {br.id && (
+                                        <IconGripVertical
+                                          size={15}
+                                          aria-hidden="true"
+                                          title="Drag to move branch to another division"
+                                          className="shrink-0 cursor-grab text-slate-400 hover:text-navy-700 active:cursor-grabbing"
+                                        />
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1.5 text-left text-sm font-semibold text-slate-900"
+                                        aria-expanded={!brClosed}
+                                        onClick={() => toggleSection(brKey)}
+                                      >
+                                        {brClosed ? <IconChevronRight size={15} /> : <IconChevronDown size={15} />}
+                                        <span>{br.id ? `Branch ${br.name}` : br.name}</span>
+                                        {!br.active && <span className="badge badge-off">Off</span>}
+                                        <span className="ml-2 text-xs font-normal text-slate-500">
+                                          {br.totalGroups} group{br.totalGroups === 1 ? "" : "s"} · {br.totalLocations} loc · {br.totalCerts} cert{br.totalCerts === 1 ? "" : "s"}
+                                        </span>
+                                      </button>
+                                      {isBrDropActive && dragItem?.kind === "group" && (
+                                        <span className="ml-2 rounded-full bg-navy-700 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                                          Drop {dragItem.name} here
+                                        </span>
+                                      )}
+                                    </div>
                                     {br.id && (
                                       <div className="flex items-center gap-3 text-xs">
                                         {isDelBr ? (
@@ -1080,25 +1286,89 @@ export function AccountsPage() {
                                   const grpClosed = collapsed.has(grpKey);
                                   const isDelGrp = deleting?.level === "campus" && deleting.id === grp.id;
                                   const grpSampleState = grp.rows[0]?.state ?? "";
+                                  const grpObj = groups.find((g) => g.id === grp.id);
+                                  const isDraggingGrp = dragItem?.kind === "group" && dragItem.id === grp.id;
+                                  const canDropLocHere =
+                                    dragItem?.kind === "location" && dragItem.currentGroupId !== grp.id;
+                                  const isGrpDropActive = canDropLocHere && dropTargetKey === grpKey;
                                   return (
                                     <Fragment key={grpKey}>
-                                      {/* Group Header */}
-                                      <tr className="bg-slate-50/90 text-slate-800">
+                                      {/* Group Header (draggable onto Branches, drop target for Locations) */}
+                                      <tr
+                                        draggable={!moveByDrop.isPending}
+                                        onDragStart={(e) => {
+                                          e.dataTransfer.effectAllowed = "move";
+                                          e.dataTransfer.setData("text/plain", `group:${grp.id}`);
+                                          setDragItem({
+                                            kind: "group",
+                                            id: grp.id,
+                                            name: grp.name,
+                                            clientId: grpObj?.client_id ?? "",
+                                            accountName: grp.accountName,
+                                            currentBranchId: br.id ?? null,
+                                          });
+                                        }}
+                                        onDragEnd={clearDrag}
+                                        onDragOver={(e) => {
+                                          if (!canDropLocHere) return;
+                                          e.preventDefault();
+                                          e.dataTransfer.dropEffect = "move";
+                                          if (dropTargetKey !== grpKey) setDropTargetKey(grpKey);
+                                        }}
+                                        onDragLeave={(e) => {
+                                          if (dropTargetKey === grpKey && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                            setDropTargetKey(null);
+                                          }
+                                        }}
+                                        onDrop={(e) => {
+                                          if (!canDropLocHere || dragItem?.kind !== "location") return;
+                                          e.preventDefault();
+                                          const dragged = dragItem;
+                                          clearDrag();
+                                          moveByDrop.mutate({
+                                            kind: "location-to-group",
+                                            locationId: dragged.id,
+                                            code: dragged.code,
+                                            targetGroupId: grp.id,
+                                            targetGroupName: grp.name,
+                                          });
+                                        }}
+                                        className={`text-slate-800 transition-colors ${
+                                          isGrpDropActive
+                                            ? "bg-navy-100 ring-2 ring-inset ring-navy-600"
+                                            : canDropLocHere
+                                            ? "bg-navy-50/50"
+                                            : "bg-slate-50/90"
+                                        } ${isDraggingGrp ? "opacity-45 ring-2 ring-inset ring-navy-400" : ""}`}
+                                      >
                                         <td colSpan={colSpan} className="py-1.5 pl-10 pr-3">
                                           <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <button
-                                              type="button"
-                                              className="inline-flex items-center gap-1.5 text-left text-xs font-bold text-slate-800"
-                                              aria-expanded={!grpClosed}
-                                              onClick={() => toggleSection(grpKey)}
-                                            >
-                                              {grpClosed ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
-                                              <span>{grp.name}</span>
-                                              {!grp.active && <span className="badge badge-off">Off</span>}
-                                              <span className="ml-1.5 font-normal text-slate-500">
-                                                {grp.totalLocations} loc · {grp.totalCerts} cert{grp.totalCerts === 1 ? "" : "s"} · {grp.timezone.replace("America/", "").replace("_", " ")}
-                                              </span>
-                                            </button>
+                                            <div className="inline-flex items-center gap-1.5">
+                                              <IconGripVertical
+                                                size={14}
+                                                aria-hidden="true"
+                                                title="Drag to move group to another branch"
+                                                className="shrink-0 cursor-grab text-slate-400 hover:text-navy-700 active:cursor-grabbing"
+                                              />
+                                              <button
+                                                type="button"
+                                                className="inline-flex items-center gap-1.5 text-left text-xs font-bold text-slate-800"
+                                                aria-expanded={!grpClosed}
+                                                onClick={() => toggleSection(grpKey)}
+                                              >
+                                                {grpClosed ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
+                                                <span>{grp.name}</span>
+                                                {!grp.active && <span className="badge badge-off">Off</span>}
+                                                <span className="ml-1.5 font-normal text-slate-500">
+                                                  {grp.totalLocations} loc · {grp.totalCerts} cert{grp.totalCerts === 1 ? "" : "s"} · {grp.timezone.replace("America/", "").replace("_", " ")}
+                                                </span>
+                                              </button>
+                                              {isGrpDropActive && dragItem?.kind === "location" && (
+                                                <span className="ml-2 rounded-full bg-navy-700 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                                                  Drop {dragItem.code} here
+                                                </span>
+                                              )}
+                                            </div>
                                             <div className="flex items-center gap-3 text-xs">
                                               {isDelGrp ? (
                                                 <>
