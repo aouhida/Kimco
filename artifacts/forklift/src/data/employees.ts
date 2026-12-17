@@ -46,6 +46,18 @@ export interface ImportResult {
   message: string | null;
 }
 
+export interface HistoricalImportResult {
+  row_no: number;
+  eid: string | null;
+  employee_name: string | null;
+  building: string | null;
+  equipment: string | null;
+  eval_date: string | null;
+  action: string;
+  message: string | null;
+  employee_id: string | null;
+}
+
 const ROSTER_COLS = "id,bullhorn_id,first_name,last_name,agency_id,home_building_id,photo_path,status,status_date,source,bullhorn_verified_at,needs_review,review_reason";
 const PAGE_SIZE = 1000;
 
@@ -142,10 +154,11 @@ export const employeesApi = {
   },
 
   uploadPhoto: async (eid: number, blob: Blob): Promise<string> => {
-    const path = `${eid}/photo-${Date.now()}.jpg`;
+    const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+    const path = `${eid}/photo-${Date.now()}.${ext}`;
     unwrap(
       "upload photo",
-      await supabase().storage.from("employee-photos").upload(path, blob, { upsert: true, contentType: "image/jpeg" })
+      await supabase().storage.from("employee-photos").upload(path, blob, { upsert: true, contentType: blob.type || "image/jpeg" })
     );
     await rpc<void>("set_employee_photo", { p_eid: eid, p_path: path });
     return path;
@@ -182,6 +195,9 @@ export const employeesApi = {
 
   importRoster: (rows: unknown[], commit: boolean, client: string | null) =>
     rpc<ImportResult[]>("import_roster", { p_rows: rows, p_commit: commit, p_client: client }),
+
+  importHistoricalCerts: (rows: unknown[], commit: boolean, client: string | null) =>
+    rpc<HistoricalImportResult[]>("import_historical_certs", { p_rows: rows, p_commit: commit, p_client: client }),
 
   setPhoto: (eid: number, path: string) => rpc<void>("set_employee_photo", { p_eid: eid, p_path: path }),
 };
