@@ -36,7 +36,7 @@ export const ROUTES: RouteDef[] = [
   { path: "/setup/equipment-lists", title: "Equipment lists", group: "Setup", roles: ["admin"], blurb: "Types, brands, attachments and power trains." },
   { path: "/setup/equipment-combos", title: "Equipment combos", group: "Setup", perm: "combos_view", blurb: "Machine setups and where they are used." },
   { path: "/setup/equipment-by-location", title: "Equipment by location", group: "Setup", roles: ["admin"], blurb: "Assign combos to locations, copy, export and import." },
-  { path: "/setup/certifiers", title: "Certifiers", group: "Setup", roles: ["admin"], blurb: "People who run hands-on evals and their linked logins." },
+  { path: "/setup/certifiers", title: "Evaluators", group: "Setup", roles: ["admin"], blurb: "People who run hands-on evals and their linked logins." },
   { path: "/setup/doc-types", title: "Documentation types", group: "Setup", roles: ["admin"], blurb: "Training document types and per-account rules." },
   { path: "/setup/cert-types", title: "Certification types", group: "Setup", roles: ["admin"], blurb: "Certification reasons, icons and badge colors." },
   { path: "/setup/reasons", title: "Reason lists", group: "Setup", roles: ["admin"], blurb: "Pick-list choices for declines, cancels, feedback and file removal." },
